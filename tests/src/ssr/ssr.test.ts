@@ -41,7 +41,7 @@ describe('SSR', () => {
 
 	it('ssr render', async () => {
 		let ssr = new SSR('/')
-		let rendered = (await ssr.render(html`<SSRTest>`))
+		let rendered = (await ssr.render(html`<SSRTest />`))
 		expect(cleanHTML(rendered)).toBe('<div class="ssr-test" com>SSR</div>')
 	})
 
@@ -54,6 +54,6 @@ describe('SSR', () => {
 	it('ssr render style', async () => {
 		let ssr = new SSR('/')
 		let rendered = await ssr.renderStyles()
-		expect(rendered).toBe('.ssr-test{color: red;}')
+		expect(rendered).toBe('/* SSRTest */\n.ssr-test{color: red;}')
 	})
 })
