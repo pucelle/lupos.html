@@ -1,4 +1,4 @@
-import {css, Component, html, defineCustomElement, RenderResult} from '../../../web/out'
+import {css, Component, html, defineCustomElement, IN_SSR_PROD, onPageInit, RenderResult} from '../../../web/out'
 import {SSR} from '../../../ssr/out'
 import {describe, it, expect} from 'vitest'
 
@@ -21,6 +21,24 @@ export function cleanHTML(code: string) {
 
 
 describe('SSR', () => {
+	it('uses the current request mode to select resources during page init', () => {
+		let cdn = 'https://cdn.example.com'
+		let root = ''
+
+		onPageInit(() => {
+			root = IN_SSR_PROD ? cdn : '/resources'
+		})
+
+		new SSR('/story?mode=production')
+		expect(root).toBe(cdn)
+
+		new SSR('/story')
+		expect(root).toBe('/resources')
+
+		new SSR('/story?mode=production')
+		expect(root).toBe(cdn)
+	})
+
 	it('ssr render', async () => {
 		let ssr = new SSR('/')
 		let rendered = (await ssr.render(html`<SSRTest>`))

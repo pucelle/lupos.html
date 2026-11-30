@@ -52,17 +52,18 @@ export class SSR {
 		this.window = this.initWindow()
 		this.document = this.window.document
 
-		// Reset env variable.
-		reset_IN_SSR_PROD(new URL(location.href).searchParams.get('mode') === 'production')
-		
 		// Clear ssr paging settings.
 		setSSRPaging(null)
 	}
 
 	private initWindow(): Window {
 		let win = linkedom.parseHTML('<!DOCTYPE html><html><head></head><body></body></html>') as unknown as Window
-		win.location = new URL(this.uri, SSR.domain) as any
+		let url = new URL(this.uri, SSR.domain)
+		win.location = url as any
 		globalThis.location = win.location
+
+		// Because ssr mix with dev.
+		reset_IN_SSR_PROD(url.searchParams.get('mode') === 'production')
 
 		for (let callback of PageInitCallbacks) {
 			callback()
