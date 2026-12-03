@@ -33,8 +33,8 @@ export class RenderedComponentLike<E = any> extends Component<E> {
 	private componentRenderedAs: Component | null = null
 	private componentRenderedNeedsValidate = true
 
-	constructor(renderer: RenderResultRenderer, context: any) {
-		super(document.createElement('slot'))
+	constructor(renderer: RenderResultRenderer, context: any, el: HTMLElement = document.createElement('slot')) {
+		super(el)
 		
 		this.renderer = renderer
 		this.context = context

@@ -82,7 +82,7 @@ export class SSR {
 		await rendered.connectManually()
 
 		await UpdateQueue.untilComplete()
-		let html = this.formatHTML(rendered.el.innerHTML)
+		let html = this.formatHTML(getSerializationRoot(rendered.el).innerHTML)
 
 		rendered.remove(true)
 
@@ -111,7 +111,7 @@ export class SSR {
 		}
 
 		com.el.setAttribute('ssr', '')
-		let html = this.formatHTML(com.el.outerHTML)
+		let html = this.formatHTML(getSerializationRoot(com.el).outerHTML)
 
 		com.remove()
 
@@ -182,8 +182,7 @@ export class SSR {
 		await this.connectCustomElements(this.document.body)
 		await UpdateQueue.untilComplete()
 
-		let output = this.document.toString()
-		return output
+		return getSerializationRoot(this.document).toString()
 	}
 
 	private async connectCustomElements(root: Node) {
@@ -214,5 +213,47 @@ export class SSR {
 		while (currentNode = walker.nextNode()) {
 			yield currentNode as HTMLElement
 		}
+	}
+}
+
+
+/** Strip hydration metadata from ssr-skip regions in the serialized copy only. */
+function getSerializationRoot<T extends Element | Document>(root: T): T {
+	let skipRoot = root.nodeType === Node.ELEMENT_NODE && (root as Element).hasAttribute('ssr-skip')
+	if (!skipRoot && !root.querySelector('[ssr-skip]')) {
+		return root
+	}
+
+	let copy = root.cloneNode(true) as T
+	if (skipRoot) {
+		clearHydrationMarkers(copy as Element)
+	}
+	else {
+		for (let el of copy.querySelectorAll('[ssr-skip]')) {
+			if (el.hasAttribute('ssr-skip')) {
+				clearHydrationMarkers(el)
+			}
+		}
+	}
+
+	return copy
+}
+
+/** Keep static elements, attributes and text while removing nested hydration markers and comments. */
+function clearHydrationMarkers(el: Element) {
+	el.removeAttribute('ssr-skip')
+	el.removeAttribute('com')
+	el.removeAttribute('html')
+
+	for (let node = el.firstChild; node;) {
+		let next = node.nextSibling
+		if (node.nodeType === Node.COMMENT_NODE) {
+			node.remove()
+		}
+		else if (node.nodeType === Node.ELEMENT_NODE) {
+			clearHydrationMarkers(node as Element)
+		}
+
+		node = next
 	}
 }
