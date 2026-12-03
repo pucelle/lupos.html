@@ -217,10 +217,10 @@ export class SSR {
 }
 
 
-/** Strip hydration metadata from ssr-skip regions in the serialized copy only. */
+/** Strip hydration metadata from ssr-clean regions in the serialized copy only. */
 function getSerializationRoot<T extends Element | Document>(root: T): T {
-	let skipRoot = root.nodeType === Node.ELEMENT_NODE && (root as Element).hasAttribute('ssr-skip')
-	if (!skipRoot && !root.querySelector('[ssr-skip]')) {
+	let skipRoot = root.nodeType === Node.ELEMENT_NODE && (root as Element).hasAttribute('ssr-clean')
+	if (!skipRoot && !root.querySelector('[ssr-clean]')) {
 		return root
 	}
 
@@ -229,8 +229,8 @@ function getSerializationRoot<T extends Element | Document>(root: T): T {
 		clearHydrationMarkers(copy as Element)
 	}
 	else {
-		for (let el of copy.querySelectorAll('[ssr-skip]')) {
-			if (el.hasAttribute('ssr-skip')) {
+		for (let el of copy.querySelectorAll('[ssr-clean]')) {
+			if (el.hasAttribute('ssr-clean')) {
 				clearHydrationMarkers(el)
 			}
 		}
@@ -241,7 +241,7 @@ function getSerializationRoot<T extends Element | Document>(root: T): T {
 
 /** Keep static elements, attributes and text while removing nested hydration markers and comments. */
 function clearHydrationMarkers(el: Element) {
-	el.removeAttribute('ssr-skip')
+	el.removeAttribute('ssr-clean')
 	el.removeAttribute('com')
 	el.removeAttribute('html')
 
