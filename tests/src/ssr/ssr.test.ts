@@ -1,4 +1,4 @@
-import {css, Component, html, defineCustomElement, IN_SSR_PROD, onPageInit, RenderResult} from '../../../web/out'
+import {css, Component, html, HTMLMaker, defineCustomElement, IN_SSR_PROD, onPageInit, RenderResult} from '../../../web/out'
 import {SSR} from '../../../ssr/out'
 import {describe, it, expect} from 'vitest'
 
@@ -76,6 +76,23 @@ describe('SSR', () => {
 		expect(details.innerHTML).toBe('Green Iron<span aria-label="Armor"></span><a id="item"></a><br><input><div itemprop="score"><span>42</span></div>')
 		expect(output.querySelector('#outside > span')).toBeTruthy()
 		expect(body.querySelector('.row > slot')).toBeTruthy()
+	})
+
+	it('clones both sibling paths in an unwrapped SVG group', () => {
+		new SSR('/')
+		let maker = new HTMLMaker('<svg><g><path></path><path></path></g></svg>', true)
+		let group = maker.make(undefined).childAt(0) as SVGGElement
+		let paths = Array.from(group.children)
+
+		expect(paths.map(path => path.localName)).toEqual(['path', 'path'])
+		for (let element of [group, ...paths]) {
+			expect(element.namespaceURI).toBe('http://www.w3.org/2000/svg')
+		}
+
+		paths[1].setAttribute('d', 'M 0 0 H 10')
+		let nextGroup = maker.make(undefined).childAt(0) as SVGGElement
+		expect(nextGroup.children).toHaveLength(2)
+		expect(nextGroup.children[1].hasAttribute('d')).toBe(false)
 	})
 
 	it('ssr render component', async () => {

@@ -12,7 +12,11 @@ export class HTMLLocator {
 	private markerMap: Map<string, Comment> = new Map()
 
 	constructor(template: HTMLTemplateElement) {
-		this.el = template.cloneNode(true) as HTMLTemplateElement
+
+		// Clone the parsed fragment so unwrapped SVG nodes keep their namespace and siblings.
+		this.el = template.cloneNode(false) as HTMLTemplateElement
+		this.el.content.appendChild(template.content.cloneNode(true))
+		
 		this.walkForMarkers()
 	}
 
