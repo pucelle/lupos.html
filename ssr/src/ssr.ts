@@ -217,7 +217,68 @@ export class SSR {
 }
 
 
-/** Strip hydration metadata from ssr-clean regions in the serialized copy only. */
+/** Global attributes carrying meaning, accessibility or structured data in static HTML. */
+const STATIC_GLOBAL_ATTRIBUTES = new Set([
+	'id', 'title', 'lang', 'xml:lang', 'dir', 'role', 'hidden', 'inert', 'tabindex', 'translate',
+	'itemscope', 'itemtype', 'itemprop', 'itemid', 'itemref',
+	'nonce', 'integrity', 'crossorigin', 'referrerpolicy', 'about', 'content', 'datatype', 'inlist', 'prefix', 'property', 'rel', 'resource', 'rev', 'typeof', 'vocab',
+])
+
+/** Content and state attributes whose meaning depends on the HTML element. */
+const STATIC_ELEMENT_ATTRIBUTES: Readonly<Partial<Record<string, readonly string[]>>> = {
+	a: ['href', 'hreflang', 'name', 'target', 'download', 'type'],
+	area: ['alt', 'href', 'hreflang', 'shape', 'coords', 'target', 'download'],
+	audio: ['src', 'controls', 'muted', 'loop'],
+	base: ['href', 'target'],
+	blockquote: ['cite'],
+	button: ['type', 'name', 'value', 'disabled', 'form', 'formaction', 'formmethod'],
+	col: ['span'],
+	colgroup: ['span'],
+	data: ['value'],
+	del: ['cite', 'datetime'],
+	details: ['open', 'name'],
+	dialog: ['open'],
+	embed: ['src', 'type'],
+	fieldset: ['disabled', 'form', 'name'],
+	form: ['action', 'method', 'enctype', 'name', 'target', 'autocomplete', 'novalidate'],
+	iframe: ['src', 'srcdoc', 'name', 'allow', 'sandbox', 'referrerpolicy'],
+	img: ['src', 'alt', 'srcset', 'sizes', 'usemap', 'ismap'],
+	input: ['type', 'name', 'value', 'checked', 'disabled', 'readonly', 'required', 'multiple', 'accept',
+		'min', 'max', 'step', 'minlength', 'maxlength', 'pattern', 'placeholder', 'autocomplete', 'list', 'form', 'alt', 'src'],
+	ins: ['cite', 'datetime'],
+	label: ['for'],
+	li: ['value'],
+	link: ['href', 'hreflang', 'type', 'media'],
+	map: ['name'],
+	meta: ['name', 'charset', 'http-equiv'],
+	meter: ['min', 'max', 'low', 'high', 'optimum', 'value'],
+	object: ['data', 'type', 'name', 'usemap'],
+	ol: ['start', 'reversed', 'type'],
+	optgroup: ['disabled', 'label'],
+	option: ['disabled', 'selected', 'value', 'label'],
+	output: ['for', 'form', 'name'],
+	progress: ['value', 'max'],
+	q: ['cite'],
+	script: ['type', 'src', 'nomodule', 'async', 'defer'],
+	select: ['name', 'multiple', 'disabled', 'required', 'form', 'autocomplete'],
+	source: ['src', 'srcset', 'sizes', 'media', 'type'],
+	td: ['colspan', 'rowspan', 'headers'],
+	textarea: ['name', 'placeholder', 'readonly', 'required', 'disabled', 'minlength', 'maxlength', 'form', 'autocomplete'],
+	th: ['colspan', 'rowspan', 'headers', 'scope', 'abbr'],
+	time: ['datetime'],
+	track: ['kind', 'src', 'srclang', 'label', 'default'],
+	video: ['src', 'poster', 'controls', 'muted', 'loop', 'playsinline'],
+}
+
+/** HTML containers and text wrappers that contribute nothing when empty in static content. */
+const SSR_CLEAN_WRAPPERS = new Set([
+	'a', 'abbr', 'article', 'aside', 'b', 'bdi', 'bdo', 'cite', 'code', 'del', 'div', 'em',
+	'footer', 'header', 'i', 'ins', 'kbd', 'label', 'mark', 'p', 's', 'samp', 'section',
+	'slot', 'small', 'span', 'strong', 'sub', 'sup', 'time', 'u', 'var',
+])
+
+
+/** Clean marked regions in the serialized copy only. */
 function getSerializationRoot<T extends Element | Document>(root: T): T {
 	let skipRoot = root.nodeType === Node.ELEMENT_NODE && (root as Element).hasAttribute('ssr-clean')
 	if (!skipRoot && !root.querySelector('[ssr-clean]')) {
@@ -226,12 +287,12 @@ function getSerializationRoot<T extends Element | Document>(root: T): T {
 
 	let copy = root.cloneNode(true) as T
 	if (skipRoot) {
-		clearHydrationMarkers(copy as Element)
+		cleanStaticContent(copy as Element)
 	}
 	else {
 		for (let el of copy.querySelectorAll('[ssr-clean]')) {
 			if (el.hasAttribute('ssr-clean')) {
-				clearHydrationMarkers(el)
+				cleanStaticContent(el)
 			}
 		}
 	}
@@ -239,11 +300,14 @@ function getSerializationRoot<T extends Element | Document>(root: T): T {
 	return copy
 }
 
-/** Keep static elements, attributes and text while removing nested hydration markers and comments. */
-function clearHydrationMarkers(el: Element) {
-	el.removeAttribute('ssr-clean')
-	el.removeAttribute('com')
-	el.removeAttribute('html')
+/** Keep semantic markup and text throughout a static subtree. */
+function cleanStaticContent(el: Element) {
+	let allowed = Object.prototype.hasOwnProperty.call(STATIC_ELEMENT_ATTRIBUTES, el.localName) ? STATIC_ELEMENT_ATTRIBUTES[el.localName] : undefined
+	for (let name of el.getAttributeNames()) {
+		if (!name.startsWith('aria-') && !STATIC_GLOBAL_ATTRIBUTES.has(name) && !allowed?.includes(name)) {
+			el.removeAttribute(name)
+		}
+	}
 
 	for (let node = el.firstChild; node;) {
 		let next = node.nextSibling
@@ -251,9 +315,31 @@ function clearHydrationMarkers(el: Element) {
 			node.remove()
 		}
 		else if (node.nodeType === Node.ELEMENT_NODE) {
-			clearHydrationMarkers(node as Element)
+			let child = node as Element
+			if (child.localName === 'svg' || child.getAttribute('aria-hidden')?.toLowerCase() === 'true') {
+				child.remove()
+			}
+			else {
+				cleanStaticContent(child)
+				pruneEmptyWrapper(child)
+			}
 		}
 
 		node = next
+	}
+}
+
+/** Preserve spaces between adjacent words when unwrapping an empty inline element. */
+function pruneEmptyWrapper(el: Element) {
+	if (el.firstElementChild || el.hasAttributes() || !SSR_CLEAN_WRAPPERS.has(el.localName)) {
+		return
+	}
+
+	let text = el.textContent ?? ''
+	if (text === '') {
+		el.remove()
+	}
+	else if (/^[\t\n\f\r ]+$/.test(text)) {
+		el.replaceWith(text)
 	}
 }
