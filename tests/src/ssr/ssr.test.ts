@@ -62,6 +62,22 @@ describe('SSR', () => {
 		expect(body.querySelector('details b')!.textContent).toBe('Decoration')
 	})
 
+	it('serializes linked popup details outside their anchor without moving template siblings', async () => {
+		let ssr = new SSR('/')
+		let body = ssr.document.body
+		body.innerHTML = '<section><a href="#quest=1">Quest</a><span>Next</span></section>'
+		let trigger = body.querySelector('a')!
+		let details = ssr.document.createElement('details')
+		details.hidden = true
+		details.setAttribute('ssr-clean', '')
+		details.innerHTML = '<a href="#npc=2">Vendor</a>'
+		trigger.append(details)
+
+		let output = await ssr.toString()
+		expect(output).toContain('<a href="#quest=1">Quest</a><span>Next</span><details hidden><a href="#npc=2">Vendor</a></details>')
+		expect(details.parentElement).toBe(trigger)
+	})
+
 	it('prunes empty static wrappers while preserving labels, anchors and word boundaries', async () => {
 		let ssr = new SSR('/')
 		let body = ssr.document.body
@@ -73,9 +89,50 @@ describe('SSR', () => {
 		let output = ssr.document.createElement('div')
 		output.innerHTML = await ssr.toString()
 		let details = output.querySelector('details')!
-		expect(details.innerHTML).toBe('Green Iron<span aria-label="Armor"></span><a id="item"></a><br><input><div itemprop="score"><span>42</span></div>')
+		expect(details.innerHTML).toBe('Green Iron<span aria-label="Armor"></span><a id="item"></a><br><input><div itemprop="score">42</div>')
 		expect(output.querySelector('#outside > span')).toBeTruthy()
 		expect(body.querySelector('.row > slot')).toBeTruthy()
+	})
+
+	it('compacts source rows without changing word boundaries, links or meter values', async () => {
+		let ssr = new SSR('/')
+		let body = ssr.document.body
+		body.innerHTML = '<details ssr-clean><div><div><div><a href="#npc=2"><div role="img" aria-label="Sold by" ssr-text="Sold by "></div><span>Lizbeth</span></a></div>'
+			+ '<div role="link" tabindex="0"><slot><span> - </span></slot><span role="meter" aria-label="Drop Rate" aria-valuenow="4.2">4.2%</span></div></div></div>'
+			+ '<img alt="" src="icon"><img alt="Portrait" src="portrait"><span lang="zh">甲</span><span> </span><span dir="rtl">ب</span></details>'
+
+		let node = ssr.document.createElement('div')
+		node.innerHTML = await ssr.toString()
+		let details = node.querySelector('details')!
+		expect(details.firstElementChild!.children).toHaveLength(2)
+		expect(details.querySelector('a')!.parentElement!.innerHTML).toBe('Sold by <a href="#npc=2">Lizbeth</a>')
+		expect(details.querySelector('slot, [ssr-text], [tabindex], [role="link"], img[alt=""]')).toBeNull()
+		expect(details.querySelector('[role="meter"]')!.getAttribute('aria-valuenow')).toBe('4.2')
+		expect(details.querySelector('img')!.getAttribute('alt')).toBe('Portrait')
+		expect(details.textContent).toBe('Sold by Lizbeth - 4.2%甲 ب')
+		expect(details.querySelector('[lang]')).toBeTruthy()
+		expect(details.querySelector('[dir]')).toBeTruthy()
+	})
+
+	it('keeps ARIA text targets across cleaned regions and preserves unresolved fragment references', async () => {
+		let ssr = new SSR('/')
+		ssr.document.body.innerHTML = '<b id="outside">External</b><a aria-describedby="tip">Outside reader</a>'
+			+ '<details ssr-clean><a href="#map" aria-labelledby="outside missing icon" aria-describedby="absent">Map</a></details>'
+			+ '<details ssr-clean><svg id="icon"><title>Map icon</title></svg>'
+			+ '<div aria-hidden="true"><span id="tip" lang="zh">描述</span><b id="unused">Decoration</b></div></details>'
+
+		let node = ssr.document.createElement('div')
+		node.innerHTML = await ssr.toString()
+		let link = node.querySelector('a[href]')!
+		expect(link.getAttribute('aria-labelledby')).toBe('outside icon')
+		expect(link.hasAttribute('aria-describedby')).toBe(false)
+		expect(node.querySelector('#icon[hidden]')!.textContent).toBe('Map icon')
+		expect(node.querySelector('#tip[hidden][lang="zh"]')!.textContent).toBe('描述')
+		expect(node.querySelector('svg, #unused')).toBeNull()
+		expect(ssr.document.body.querySelector('svg')).toBeTruthy()
+
+		let fragment = await ssr.render(html`<details ssr-clean><span aria-labelledby="future">Item</span></details>`)
+		expect(fragment).toContain('aria-labelledby="future"')
 	})
 
 	it('clones both sibling paths in an unwrapped SVG group', () => {

@@ -111,7 +111,10 @@ export class SSR {
 		}
 
 		com.el.setAttribute('ssr', '')
-		let html = this.formatHTML(getSerializationRoot(com.el).outerHTML)
+
+		let container = document.createElement('div')
+		container.append(com.el)
+		let html = this.formatHTML(getSerializationRoot(container).innerHTML)
 
 		com.remove()
 
@@ -286,22 +289,104 @@ function getSerializationRoot<T extends Element | Document>(root: T): T {
 	}
 
 	let copy = root.cloneNode(true) as T
-	if (skipRoot) {
-		cleanStaticContent(copy as Element)
-	}
-	else {
-		for (let el of copy.querySelectorAll('[ssr-clean]')) {
-			if (el.hasAttribute('ssr-clean')) {
-				cleanStaticContent(el)
-			}
+	let references = collectStaticReferences(root)
+	let consumers: Element[] = []
+	let regions = skipRoot ? [copy as Element] : copy.querySelectorAll('[ssr-clean]')
+
+	for (let el of regions) {
+		if (el.hasAttribute('ssr-clean')) {
+			cleanStaticContent(el, references, consumers)
+			moveLinkedDetailsOutsideAnchor(el)
 		}
+	}
+
+	// A fragment may be embedded in a page with additional external ID targets.
+	if (consumers.length && copy.nodeType === Node.DOCUMENT_NODE) {
+		removeMissingStaticReferences(copy as Document, consumers)
 	}
 
 	return copy
 }
 
+/** Keep links in static popup details outside their trigger anchor when HTML is parsed.
+ * Append after template-owned siblings so hydration keeps their original positions.
+ */
+function moveLinkedDetailsOutsideAnchor(el: Element) {
+	if (el.localName !== 'details' || !el.hasAttribute('hidden')) {
+		return
+	}
+
+	let anchor = el.parentElement?.closest('a')
+	if (!anchor || !el.querySelector('a')) {
+		return
+	}
+
+	let parent = anchor.parentElement
+	let enclosing = parent?.closest('a, p')
+	
+	while (enclosing) {
+		parent = enclosing.parentElement
+		enclosing = parent?.closest('a, p')
+	}
+
+	parent?.append(el)
+}
+
+/** ARIA references whose targets supply text to the serialized copy. */
+const STATIC_TEXT_REFERENCES = ['aria-labelledby', 'aria-describedby']
+
+/** Include consumers outside cleaned regions before any target is pruned. */
+function collectStaticReferences(root: Element | Document): Set<string> {
+	let selector = '[aria-labelledby], [aria-describedby]'
+	let ids = new Set<string>()
+	let collect = (el: Element) => {
+		for (let name of STATIC_TEXT_REFERENCES) {
+			for (let id of el.getAttribute(name)?.match(/\S+/g) ?? []) {
+				ids.add(id)
+			}
+		}
+	}
+
+	if (root.nodeType === Node.ELEMENT_NODE && (root as Element).matches(selector)) {
+		collect(root as Element)
+	}
+	for (let el of root.querySelectorAll(selector)) {
+		collect(el)
+	}
+	if (root.nodeType === Node.ELEMENT_NODE) {
+		for (let el of root.ownerDocument!.querySelectorAll(selector)) {
+			collect(el)
+		}
+	}
+
+	return ids
+}
+
+/** Keep valid ID tokens in authored order. Only a complete document can prove a target is missing. */
+function removeMissingStaticReferences(doc: Document, consumers: Element[]) {
+	let targets = new Set(Array.from(doc.querySelectorAll('[id]'), el => el.id))
+
+	for (let el of consumers) {
+		for (let name of STATIC_TEXT_REFERENCES) {
+			let ids = el.getAttribute(name)?.match(/\S+/g)
+			if (!ids) {
+				continue
+			}
+
+			let valid = ids.filter(id => targets.has(id))
+			if (valid.length === 0) {
+				el.removeAttribute(name)
+			}
+			else if (valid.length !== ids.length) {
+				el.setAttribute(name, valid.join(' '))
+			}
+		}
+	}
+}
+
 /** Keep semantic markup and text throughout a static subtree. */
-function cleanStaticContent(el: Element) {
+function cleanStaticContent(el: Element, references: Set<string>, consumers: Element[]) {
+	let staticText = el.getAttribute('ssr-text')
 	let allowed = Object.prototype.hasOwnProperty.call(STATIC_ELEMENT_ATTRIBUTES, el.localName) ? STATIC_ELEMENT_ATTRIBUTES[el.localName] : undefined
 	for (let name of el.getAttributeNames()) {
 		if (!name.startsWith('aria-') && !STATIC_GLOBAL_ATTRIBUTES.has(name) && !allowed?.includes(name)) {
@@ -309,6 +394,25 @@ function cleanStaticContent(el: Element) {
 		}
 	}
 
+	if (staticText !== null) {
+		el.textContent = staticText
+		el.removeAttribute('role')
+		el.removeAttribute('aria-label')
+	}
+
+	// JavaScript-only links and buttons have no activation behavior in the static copy.
+	if (el.matches('div, span, slot, a:not([href])') && el.matches(':not([role]), [role="link"], [role="button"]')) {
+		el.removeAttribute('tabindex')
+		if (el.matches('[role="link"], [role="button"]')) {
+			el.removeAttribute('role')
+		}
+	}
+
+	if (el.hasAttribute('aria-labelledby') || el.hasAttribute('aria-describedby')) {
+		consumers.push(el)
+	}
+
+	let linkPrefix: ChildNode | null = null
 	for (let node = el.firstChild; node;) {
 		let next = node.nextSibling
 		if (node.nodeType === Node.COMMENT_NODE) {
@@ -317,21 +421,78 @@ function cleanStaticContent(el: Element) {
 		else if (node.nodeType === Node.ELEMENT_NODE) {
 			let child = node as Element
 			if (child.localName === 'svg' || child.getAttribute('aria-hidden')?.toLowerCase() === 'true') {
+				preserveReferencedLabels(child, references, consumers)
 				child.remove()
 			}
 			else {
-				cleanStaticContent(child)
-				pruneEmptyWrapper(child)
+				let textMarker = child.hasAttribute('ssr-text')
+				cleanStaticContent(child, references, consumers)
+				if (textMarker && !child.hasAttributes() && el.matches('a[href]') && child === el.firstChild) {
+					linkPrefix = child.firstChild
+				}
+				pruneEmptyWrapper(child, textMarker)
 			}
 		}
 
 		node = next
 	}
+
+	// A leading source label describes the relationship. The following name is the link.
+	if (linkPrefix && Array.from(el.childNodes).some(node => node !== linkPrefix && node.textContent?.trim())) {
+		el.before(linkPrefix)
+	}
 }
 
-/** Preserve spaces between adjacent words when unwrapping an empty inline element. */
-function pruneEmptyWrapper(el: Element) {
-	if (el.firstElementChild || el.hasAttributes() || !SSR_CLEAN_WRAPPERS.has(el.localName)) {
+/** Keep explicitly referenced descriptions from removed artwork or hidden subtrees. */
+function preserveReferencedLabels(el: Element, references: Set<string>, consumers: Element[]) {
+	if (!references.size) {
+		return
+	}
+
+	for (let target of [el, ...el.querySelectorAll('[id]')]) {
+		if (!references.has(target.id)) {
+			continue
+		}
+
+		let label = el.ownerDocument.createElement('span')
+		label.hidden = true
+		label.id = target.id
+		label.textContent = target.getAttribute('aria-label') || target.getAttribute('alt')
+			|| target.textContent?.trim() || target.getAttribute('title') || ''
+
+		for (let name of ['lang', 'dir', ...STATIC_TEXT_REFERENCES]) {
+			if (target.hasAttribute(name)) {
+				label.setAttribute(name, target.getAttribute(name)!)
+			}
+		}
+
+		el.before(label)
+		consumers.push(label)
+	}
+}
+
+/** Unwrap layout-only markup without joining words or discarding meaningful attributes. */
+function pruneEmptyWrapper(el: Element, textMarker: boolean) {
+	if (el.localName === 'img' && el.getAttribute('alt')?.trim() === ''
+		&& el.getAttributeNames().every(name => ['alt', 'src', 'srcset', 'sizes'].includes(name))
+		&& el.parentElement?.localName !== 'picture'
+	) {
+		el.remove()
+		return
+	}
+
+	if (el.hasAttributes()) {
+		return
+	}
+
+	if (textMarker || el.localName === 'span' || el.localName === 'slot'
+		|| el.localName === 'div' && el.childNodes.length === 1 && el.firstElementChild?.localName === 'div'
+	) {
+		el.replaceWith(...el.childNodes)
+		return
+	}
+
+	if (el.firstElementChild || !SSR_CLEAN_WRAPPERS.has(el.localName)) {
 		return
 	}
 
