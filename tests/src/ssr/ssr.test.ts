@@ -1,5 +1,6 @@
 import {css, Component, html, HTMLMaker, defineCustomElement, IN_SSR_PROD, onPageInit, RenderResult} from '../../../web/out'
 import {SSR} from '../../../ssr/out'
+import {asyncComputed} from 'lupos'
 import {describe, it, expect} from 'vitest'
 
 
@@ -156,6 +157,32 @@ describe('SSR', () => {
 		let ssr = new SSR('/')
 		let rendered = await ssr.renderComponent(SSRTest, 'ssr-test')
 		expect(cleanHTML(rendered)).toBe('<ssr-test ssr class="ssr-test" com>SSR</ssr-test>')
+	})
+
+	it('waits for async computed data and the render slots it creates', async () => {
+		class AsyncContent extends Component {
+
+			/** Simulate data that resolves after the initial component update. */
+			@asyncComputed(async function() {
+				await new Promise(resolve => setTimeout(resolve, 5))
+				return 'Item ready'
+			})
+			private label: string | undefined = undefined
+
+			protected override render() {
+				return html`<div>${this.label ? this.renderLabel(this.label) : null}</div>`
+			}
+
+			/** Render the row after its source data also becomes available. */
+			private async renderLabel(label: string) {
+				await new Promise(resolve => setTimeout(resolve, 5))
+				return html`<span>${label}</span>`
+			}
+		}
+
+		let ssr = new SSR('/')
+		let rendered = await ssr.renderComponent(AsyncContent)
+		expect(rendered).toContain('<span>Item ready')
 	})
 
 	it('ssr render style', async () => {

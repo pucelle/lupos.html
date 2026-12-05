@@ -102,13 +102,11 @@ export class SSR {
 			await promise
 		}
 
-		let com = new Com(document.createElement(tagName))
-		await com.connectManually()
-		await UpdateQueue.untilComplete()
-
-		if (promiseToWait) {
-			await promiseToWait()
-		}
+		let com = await UpdateQueue.runUntilSettled(async () => {
+			let component = new Com(document.createElement(tagName))
+			await component.connectManually()
+			return component
+		}, promiseToWait ?? undefined)
 
 		com.el.setAttribute('ssr', '')
 

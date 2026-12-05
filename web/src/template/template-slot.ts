@@ -6,7 +6,7 @@ import {NodeTemplateMaker, TextTemplateMaker} from './template-makers'
 import {TemplateMaker} from './template-maker'
 import {HydrateNodesSplitter} from './hydration-splitter'
 import {PrimitiveRenderResult, RenderResult} from '../component'
-import {IN_DEV} from 'lupos'
+import {IN_DEV, UpdateQueue} from 'lupos'
 
 
 /** 
@@ -206,11 +206,12 @@ export class TemplateSlot<T extends SlotContentType | null = SlotContentType | n
 			if (value !== this.promise) {
 				this.promise = value as Promise<PrimitiveRenderResult>;
 
-				(value as Promise<PrimitiveRenderResult>).then(result => {
+				let update = (value as Promise<PrimitiveRenderResult>).then(result => {
 					if (this.promise === value && this.connectedState === PartConnectedState.Connected) {
 						this.update(result)
 					}
 				})
+				UpdateQueue.trackAsyncUpdate(update)
 			}
 		}
 
