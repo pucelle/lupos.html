@@ -1,6 +1,6 @@
 import {ContextVariableConstructor, EventFirer, UpdateQueue, beginTrack, endTrack, Updatable, promisify, untrack, trackGet, trackSet, IN_DEV, getIncrementalId, Observed} from 'lupos'
 import {TemplateStyle} from './style'
-import {addElementComponentMap, deleteElementComponentMap, completeHydration, getComponentByElement, needsHydrateFrom} from './from-element'
+import {addElementComponentMap, deleteElementComponentMap, completeHydration, getComponentByElement, needsHydrateFrom, recordSSRComponent} from './from-element'
 import {TemplateSlot, SlotPosition, SlotPositionType, CompiledTemplateResult, SlotContentType} from '../template'
 import {ComponentConstructor, RenderResult} from './types'
 import {getComponentSlotParameter, Part, PartCallbackParameterMask} from '../part'
@@ -239,6 +239,11 @@ export class Component<E = any> extends EventFirer<E & ComponentEvents> implemen
 			this.$stateMask |= ComponentStateMask.Created
 			hydrationChildFrom = needsHydrateFrom(this.el)
 			this.$contentSlot = this.initContentSlot(hydrationChildFrom)
+
+			if (IN_SSR && hydrationChildFrom === undefined) {
+				recordSSRComponent(this.el, this.iid, this.constructor as ComponentConstructor)
+			}
+
 			this.onCreated()
 
 			if (hydrationChildFrom) {
@@ -444,8 +449,8 @@ export class Component<E = any> extends EventFirer<E & ComponentEvents> implemen
 	protected onCreated() {
 
 		// For localhost debugging.
-		if (IN_DEV) {
-			this.el.setAttribute('com', this.constructor.name)
+		if (IN_DEV && !IN_SSR) {
+			this.el.setAttribute('com-name', this.constructor.name)
 			this.el.setAttribute('iid', String(this.iid))
 		}
 	}

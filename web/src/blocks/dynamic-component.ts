@@ -1,5 +1,6 @@
 import {Component, ComponentConstructor} from '../component'
 import {SlotRange, TemplateSlot, makeTemplateByComponent} from '../template'
+import {matchDynamicComponent} from '../template/html-locator'
 
 
 /** 
@@ -40,7 +41,12 @@ export class DynamicComponentBlock {
 			return
 		}
 
-		let com = new NewCom(this.originalEl)
+		let el = this.originalEl
+		if (el) {
+			el = matchDynamicComponent(el, NewCom, this.contentRange)
+		}
+
+		let com = new NewCom(el)
 		this.binder(com)
 
 		if (this.com) {

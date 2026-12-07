@@ -1,4 +1,5 @@
 import {HTMLLocator, HydrateHTMLLocator} from "./html-locator"
+import type {ComponentConstructor} from "../component/types"
 
 /** 
  * Create a template maker from inner html string.
@@ -27,13 +28,16 @@ export class HTMLMaker {
 	}
 
 	/** Note `hydrateNodes` should have at least one element if provided. */
-	make(hydrateNodes: ArrayLike<ChildNode> | undefined): HTMLLocator | HydrateHTMLLocator {
+	make(
+		hydrateNodes: ArrayLike<ChildNode> | undefined,
+		constructors?: readonly ComponentConstructor[]
+	): HTMLLocator | HydrateHTMLLocator {
 		if (!this.template) {
 			this.initTemplate()
 		}
 		
 		if (hydrateNodes) {
-			return new HydrateHTMLLocator(this.template!, hydrateNodes)
+			return new HydrateHTMLLocator(this.template!, hydrateNodes, constructors)
 		}
 		else {
 			return new HTMLLocator(this.template!)

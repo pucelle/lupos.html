@@ -7,6 +7,8 @@ import {TemplateStyle} from './style'
 export interface ComponentConstructor {
 	style: TemplateStyle | null
 	SlotContentType: SlotContentType | null
+	/** Compiler-emitted hash of this component declaration. */
+	HydrationHash?: string
 	new(el?: HTMLElement): Component
 }
 

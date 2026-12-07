@@ -1,6 +1,6 @@
-import {css, Component, html, HTMLMaker, defineCustomElement, IN_SSR_PROD, onPageInit, RenderResult} from '../../../web/out'
+import {css, Component, html, HTMLMaker, defineCustomElement, IN_SSR_PROD, onPageInit, RenderResult, willHydrateFrom} from '../../../web/out'
 import {SSR} from '../../../ssr/out'
-import {asyncComputed} from 'lupos'
+import {asyncComputed, UpdateQueue} from 'lupos'
 import {describe, it, expect} from 'vitest'
 
 
@@ -17,7 +17,7 @@ defineCustomElement('ssr-test', SSRTest)
 
 
 export function cleanHTML(code: string) {
-	return code.replace(/ iid="\d+"/g, '').replace(/ com=".+?"/g, '')
+	return code.replace(/ iid="\d+"/g, '').replace(/ com="[^"]*"/g, ' com')
 }
 
 
@@ -156,7 +156,11 @@ describe('SSR', () => {
 	it('ssr render component', async () => {
 		let ssr = new SSR('/')
 		let rendered = await ssr.renderComponent(SSRTest, 'ssr-test')
-		expect(cleanHTML(rendered)).toBe('<ssr-test ssr class="ssr-test" com>SSR</ssr-test>')
+		let container = ssr.document.createElement('div')
+		container.innerHTML = rendered
+		let element = container.querySelector('ssr-test.ssr-test[ssr]')!
+		expect(element.textContent).toBe('SSR')
+		expect(element.getAttribute('com')).toMatch(/^[A-Za-z0-9_-]{4}$/)
 	})
 
 	it('waits for async computed data and the render slots it creates', async () => {
@@ -183,6 +187,105 @@ describe('SSR', () => {
 		let ssr = new SSR('/')
 		let rendered = await ssr.renderComponent(AsyncContent)
 		expect(rendered).toContain('<span>Item ready')
+	})
+
+	it('reuses matching tags and updates their literal class strings', () => {
+		let ssr = new SSR('/')
+		let host = ssr.document.createElement('div')
+		host.innerHTML = '<div class="first second"></div><div class="second first" style="width:20px"></div>'
+		let [matching, mismatched] = host.children
+
+		let maker = new HTMLMaker('<div class="first second"></div><div class="first second"></div>')
+		let locator = maker.make(host.childNodes)
+		expect(locator.childAt(0)).toBe(matching)
+		expect(locator.childAt(1)).toBe(mismatched)
+		expect(host.lastElementChild!.getAttribute('class')).toBe('first second')
+		expect(host.lastElementChild!.getAttribute('style')).toBe('width:20px')
+	})
+
+	it.each([false, true])('matches the component hash during hydration (dynamic: %s)', async dynamic => {
+		class CraftIcon extends Component {
+			protected override render() {
+				return html`<template class="craft-icon" style="width:20px"><img alt=""><slot /></template>`
+			}
+		}
+
+		class DropMarker extends Component {
+			protected override render() {
+				return html`<template class="drop-marker"><slot /></template>`
+			}
+		}
+
+		// Exercise both URL-safe characters regardless of the compiled file path.
+		Object.defineProperty(CraftIcon, 'HydrationHash', {value: 'A-_0'})
+
+		class Page extends Component {
+			useDropMarker: boolean = false
+
+			protected override render() {
+				if (dynamic) {
+					let Icon = this.useDropMarker ? DropMarker : CraftIcon
+					return html`<${Icon}><span>Caption</span></>`
+				}
+
+				return this.useDropMarker ? html`<DropMarker />` : html`<CraftIcon />`
+			}
+		}
+
+		let ssr = new SSR('/?mode=production')
+		let markup = await ssr.renderComponent(Page)
+		let host = ssr.document.createElement('div')
+		for (let useDropMarker of [false, true]) {
+			host.innerHTML = markup
+			let root = host.firstElementChild as HTMLElement
+			let icon = root.firstElementChild!
+			let hash = icon.getAttribute('com')
+			expect(hash).toBe('A-_0')
+
+			willHydrateFrom(root, root.firstChild)
+			let page = new Page(root)
+			page.useDropMarker = useDropMarker
+			await page.connectManually()
+			await UpdateQueue.untilComplete()
+
+			let updated = root.firstElementChild!
+			if (useDropMarker) {
+				expect(updated).not.toBe(icon)
+				expect(updated.getAttribute('com')).not.toBe(hash)
+				expect(updated.className).toBe('drop-marker')
+				expect(updated.hasAttribute('style')).toBe(false)
+				expect(updated.querySelector('img')).toBeNull()
+				if (dynamic) {
+					expect(updated.textContent).toBe('Caption')
+				}
+			}
+			else {
+				expect(updated).toBe(icon)
+				expect(updated.getAttribute('com')).toBe(hash)
+			}
+			page.remove()
+		}
+	})
+
+	it('formats distinct hashes for components with the same name without changing the DOM', async () => {
+		class AnotherTest extends SSRTest {}
+		Object.defineProperty(AnotherTest, 'name', {value: SSRTest.name})
+
+		let ssr = new SSR('/?mode=production')
+		let components = [new SSRTest(), new AnotherTest()]
+		for (let component of components) {
+			expect(component.el.hasAttribute('com')).toBe(false)
+			component.appendTo(ssr.document.body)
+		}
+
+		let output = await ssr.toString()
+		let hashes = Array.from(output.matchAll(/com="([A-Za-z0-9_-]{4})"/g), match => match[1])
+		expect(new Set(hashes).size).toBe(2)
+		expect(output).not.toContain(' iid=')
+		for (let component of components) {
+			expect(component.el.getAttribute('com')).toBe(SSRTest.name)
+			component.remove()
+		}
 	})
 
 	it('ssr render style', async () => {

@@ -1,6 +1,11 @@
 import {UpdateQueue} from 'lupos'
 import * as linkedom from 'linkedom'
 import {Component, connectCustomElement, flushStyles, needsFlushStyles, render, RenderResult, reset_IN_SSR, reset_IN_SSR_PROD, resetOnPageInit, setSSRPaging, SSRPaging, waitHydrationGates} from '../../web/out'
+import {getSSRComponentHash} from '../../web/out/component/from-element'
+
+
+/** Skip comments and raw text before matching component attributes on an opening tag. */
+const HTML_TAG_PATTERN = /<!--[\s\S]*?-->|<(script|style|textarea|title)\b[^>]*>[\s\S]*?<\/\1\s*>|<[a-z][\w:.-]*(?:[^<>"']|"[^"]*"|'[^']*')*>/gi
 
 
 // Cache page init callbacks.
@@ -119,9 +124,28 @@ export class SSR {
 		return html
 	}
 
-	private formatHTML(html: string) {
-		return html.replace(/ (com)="\w*"(?=[^<>]*>)/g, ' $1')
-			.replace(/ iid="\w*"(?=[^<>]*>)/g, '')
+	/** Replace server component names with hashes and remove their private instance IDs. */
+	private formatHTML(html: string): string {
+		return html.replace(HTML_TAG_PATTERN, (tag, rawText) => {
+			if (rawText || tag.startsWith('<!--')) {
+				return tag
+			}
+
+			let iid = tag.match(/ iid="(\d+)"/)?.[1]
+			if (!iid) {
+				return tag
+			}
+
+			let hash = getSSRComponentHash(this.document, iid)
+			
+			return tag.replace(/ (com|iid)="[^"]*"/g, (_attribute, name) => {
+				if (name === 'iid') {
+					return ''
+				}
+
+				return hash ? ' com="' + hash + '"' : ' com'
+			})
+		})
 	}
 
 	/** 
@@ -154,7 +178,7 @@ export class SSR {
 
 		style.removeAttribute('lupos')
 
-		return this.formatHTML(includeStyleTag ? style.outerHTML : style.textContent)
+		return includeStyleTag ? style.outerHTML : style.textContent
 	}
 
 	/** Render a crawlable link to the next slice, retaining public query filters. */
@@ -183,7 +207,7 @@ export class SSR {
 		await this.connectCustomElements(this.document.body)
 		await UpdateQueue.untilComplete()
 
-		return getSerializationRoot(this.document).toString()
+		return this.formatHTML(getSerializationRoot(this.document).toString())
 	}
 
 	private async connectCustomElements(root: Node) {

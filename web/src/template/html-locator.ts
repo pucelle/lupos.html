@@ -1,5 +1,39 @@
 import {willHydrateFrom} from '../component'
-import {getComponentByElement} from '../component/from-element'
+import {getComponentByElement, getComponentHydrationHash} from '../component/from-element'
+import type {ComponentConstructor} from '../component/types'
+import type {SlotRange} from './slot-range'
+
+
+/** Dynamic placeholders must wait for the selected constructor. */
+const DynamicComponentTemplates = /*#__PURE__*/ new WeakMap<HTMLElement, Element>()
+
+
+/** Read the identity from formatted SSR markup, excluding development names. */
+function getRenderedComponentHash(el: Element): string | null {
+	return el.getAttribute('com')
+}
+
+
+/** Replace a mismatched dynamic host, keeping the caller’s slot content. */
+export function matchDynamicComponent(el: HTMLElement, Com: ComponentConstructor, slot: SlotRange | null): HTMLElement {
+	let template = DynamicComponentTemplates.get(el)
+	if (!template) {
+		return el
+	}
+
+	DynamicComponentTemplates.delete(el)
+	if (el.getAttribute('com') === getComponentHydrationHash(Com)) {
+		return el
+	}
+
+	let fresh = template.cloneNode(false) as HTMLElement
+	if (slot) {
+		fresh.append(...slot.walkNodes())
+	}
+
+	el.replaceWith(fresh)
+	return fresh
+}
 
 
 /** For locating comment nodes by their id. */
@@ -64,7 +98,15 @@ export class HydrateHTMLLocator {
 	private rangedNodesMap: Map<string, ChildNode[]> = new Map()
 
 	/** Note `hydrateNodes` should have at least one element. */
-	constructor(template: HTMLTemplateElement, hydrateNodes: ArrayLike<ChildNode>) {
+	/** Constructors indexed by named component placeholders. */
+	private readonly constructors: readonly ComponentConstructor[]
+
+	constructor(
+		template: HTMLTemplateElement,
+		hydrateNodes: ArrayLike<ChildNode>,
+		constructors: readonly ComponentConstructor[] = []
+	) {
+		this.constructors = constructors
 		this.hydratedNodes = new Array(template.content.childNodes.length)
 
 		// Initialize an empty template container.
@@ -97,7 +139,7 @@ export class HydrateHTMLLocator {
 			}
 			else if (tNode.nodeType === Node.ELEMENT_NODE) {
 				let hNodeMismatch = hNode.nodeType !== Node.ELEMENT_NODE
-					|| (hNode as Element).localName !== (tNode as Element).localName
+					|| !this.matchesElement(tNode as Element, hNode as Element)
 
 				// Missing match, replace it.
 				if (hNodeMismatch) {
@@ -110,6 +152,10 @@ export class HydrateHTMLLocator {
 
 				// Handle component. 
 				else if ((tNode as Element).hasAttribute('com')) {
+					if ((tNode as Element).getAttribute('com') === '' && getRenderedComponentHash(hNode as Element)) {
+						DynamicComponentTemplates.set(hNode as HTMLElement, tNode as Element)
+					}
+
 					this.patchElementAttributes(tNode as Element, hNode as Element)
 
 					if (tNode.childNodes.length > 0) {
@@ -206,6 +252,26 @@ export class HydrateHTMLLocator {
 		return hIndex
 	}
 
+	/** Match named component hosts by their server hash, with a fallback for legacy HTML. */
+	private matchesElement(template: Element, rendered: Element): boolean {
+		if (template.localName !== rendered.localName) {
+			return false
+		}
+
+		let hash = getRenderedComponentHash(rendered)
+		if (!hash) {
+			return true
+		}
+
+		let index = template.getAttribute('com')
+		if (index === null) {
+			return false
+		}
+
+		let Com = index === '' ? undefined : this.constructors[Number(index)]
+		return !Com || getComponentHydrationHash(Com) === hash
+	}
+
 	/** Patch for rest slot nodes. */
 	private patchRestSlotNodes(tNode: Element, hNode: Element, depth: number) {
 
@@ -265,7 +331,7 @@ export class HydrateHTMLLocator {
 		let hAttrs = hNode.attributes
 
 		for (let tAttr of tAttrs) {
-			if (hAttrs.getNamedItem(tAttr.name)?.value !== tAttr.value) {
+			if (tAttr.name !== 'com' && hAttrs.getNamedItem(tAttr.name)?.value !== tAttr.value) {
 				hAttrs.setNamedItem(tAttr.cloneNode() as Attr)
 			}
 		}
