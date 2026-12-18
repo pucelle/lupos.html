@@ -1,6 +1,4 @@
-import {getCSSEasingValue, WebTransitionEasingName} from './easing'
-import {PerFrameTransitionEvents, PerFrameTransitionOptions} from './per-frame-transition'
-import {EventFirer} from 'lupos'
+import {EventFirer, getCSSEasingValue, WebTransitionEasingName, PerFrameTransitionEvents, PerFrameTransitionOptions} from 'lupos'
 
 
 /** 

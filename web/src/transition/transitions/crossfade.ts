@@ -1,8 +1,7 @@
-import {UpdateQueue} from 'lupos'
+import {UpdateQueue, PerFrameTransitionOptions} from 'lupos'
 import {TransitionResult, Transition, WebTransitionProperties} from '../transition'
 import {assignWithoutKeys} from './utils'
 import {InternalPairKeysListMap} from '../../structs/map'
-import {PerFrameTransitionOptions} from '../per-frame-transition'
 
 
 export interface CrossFadeTransitionOptions extends PerFrameTransitionOptions {

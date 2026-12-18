@@ -1,30 +1,7 @@
-import {CompiledTemplateResult, Template, TemplateMaker, TemplateSlot} from '../template'
+import {CacheBlock as SharedCacheBlock} from 'lupos'
+import type {CompiledTemplateResult, Template} from '../template'
 
 
-/** 
- * Make it by compiling:
- * 
- * ```html
- * 	<lu:cache>${...}</lu:cache>
- * ```
- */
-export class CacheBlock {
-
-	readonly slot: TemplateSlot
-	private templates: Map<TemplateMaker, Template> = new Map()
-
-	constructor(slot: TemplateSlot) {
-		this.slot = slot
-	}
-
-	update(result: CompiledTemplateResult | null) {
-		let template = result ? this.templates.get(result.maker) ?? null : null
-		
-		if (!template && result) {
-			template = this.slot.makeTemplate(result.maker, result.context)
-			this.templates.set(result.maker, template)
-		}
-
-		this.slot.updateExternalTemplate(template, result ? result.values : [])
-	}
-}
+/** Retain HTML branches by maker and original receiver. */
+export const CacheBlock = SharedCacheBlock<CompiledTemplateResult, Template>
+export type CacheBlock = SharedCacheBlock<CompiledTemplateResult, Template>

@@ -1,9 +1,9 @@
-import {Binding} from './types'
+import {Binding} from 'lupos'
 
 
 /**
  * `:html` binding will update `innerHTML` property of current element.
- * Note html codes will replace to safe codes.
+ * The input is assigned directly and must be trusted.
  * 
  * - `:html=${HTMLCodes}`
  * - `:html=${null | undefined}` for hydration will not reset html.

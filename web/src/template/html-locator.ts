@@ -8,12 +8,6 @@ import type {SlotRange} from './slot-range'
 const DynamicComponentTemplates = /*#__PURE__*/ new WeakMap<HTMLElement, Element>()
 
 
-/** Read the identity from formatted SSR markup, excluding development names. */
-function getRenderedComponentHash(el: Element): string | null {
-	return el.getAttribute('com')
-}
-
-
 /** Replace a mismatched dynamic host, keeping the caller’s slot content. */
 export function matchDynamicComponent(el: HTMLElement, Com: ComponentConstructor, slot: SlotRange | null): HTMLElement {
 	let template = DynamicComponentTemplates.get(el)
@@ -98,15 +92,7 @@ export class HydrateHTMLLocator {
 	private rangedNodesMap: Map<string, ChildNode[]> = new Map()
 
 	/** Note `hydrateNodes` should have at least one element. */
-	/** Constructors indexed by named component placeholders. */
-	private readonly constructors: readonly ComponentConstructor[]
-
-	constructor(
-		template: HTMLTemplateElement,
-		hydrateNodes: ArrayLike<ChildNode>,
-		constructors: readonly ComponentConstructor[] = []
-	) {
-		this.constructors = constructors
+	constructor(template: HTMLTemplateElement, hydrateNodes: ArrayLike<ChildNode>) {
 		this.hydratedNodes = new Array(template.content.childNodes.length)
 
 		// Initialize an empty template container.
@@ -152,7 +138,7 @@ export class HydrateHTMLLocator {
 
 				// Handle component. 
 				else if ((tNode as Element).hasAttribute('com')) {
-					if ((tNode as Element).getAttribute('com') === '' && getRenderedComponentHash(hNode as Element)) {
+					if ((tNode as Element).getAttribute('com') === '' && (hNode as Element).getAttribute('com')) {
 						DynamicComponentTemplates.set(hNode as HTMLElement, tNode as Element)
 					}
 
@@ -258,18 +244,11 @@ export class HydrateHTMLLocator {
 			return false
 		}
 
-		let hash = getRenderedComponentHash(rendered)
-		if (!hash) {
-			return true
-		}
+		let hash = rendered.getAttribute('com')
+		let expected = template.getAttribute('com')
 
-		let index = template.getAttribute('com')
-		if (index === null) {
-			return false
-		}
-
-		let Com = index === '' ? undefined : this.constructors[Number(index)]
-		return !Com || getComponentHydrationHash(Com) === hash
+		// A dynamic host is checked later when its constructor is selected.
+		return !hash || expected === '' || expected === hash
 	}
 
 	/** Patch for rest slot nodes. */

@@ -1,128 +1,17 @@
-import {CompiledTemplateResult, Template, TemplateSlot} from '../template'
+import {KeyedBlock as SharedKeyedBlock, CacheableKeyedBlock as SharedCacheableKeyedBlock, WeakCacheableKeyedBlock as SharedWeakCacheableKeyedBlock} from 'lupos'
+import type {CompiledTemplateResult, Template} from '../template'
 
 
-/** 
- * Make it by compiling:
- * 
- * ```html
- * 	<lu:keyed ${...}>...</lu:keyed>
- * ```
- */
-export class KeyedBlock {
-
-	readonly slot: TemplateSlot
-
-	private key: any = undefined
-	private template: Template | null = null
-	
-	constructor(slot: TemplateSlot) {
-		this.slot = slot
-	}
-
-	update(newKey: any, result: CompiledTemplateResult | null) {
-		let template: Template | null = null
-
-		if (newKey === this.key
-			&& result
-			&& this.template
-			&& this.template.canUpdateBy(result)
-		) {
-			template = this.template
-		}
-		else if (result) {
-			template = this.slot.makeTemplate(result.maker, result.context)
-		}
-
-		this.slot.updateExternalTemplate(template, result ? result.values : [])
-		this.key = newKey
-		this.template = template
-	}
-}
+/** Keep only the current HTML template. */
+export const KeyedBlock = SharedKeyedBlock<CompiledTemplateResult, Template>
+export type KeyedBlock = SharedKeyedBlock<CompiledTemplateResult, Template>
 
 
-/** 
- * Make it by compiling:
- * ```html
- * 	<lu:keyed cache ${...}>...</lu:keyed>
- * ```
- * Note it will cache all rendered templates.
- */
-export class CacheableKeyedBlock {
-
-	readonly slot: TemplateSlot
-
-	private key: any = undefined
-	private template: Template | null = null
-	private templates: Map<any, Template | null> = new Map()
-	
-	constructor(slot: TemplateSlot) {
-		this.slot = slot
-	}
-
-	update(newKey: any, result: CompiledTemplateResult | null) {
-		let template: Template | null = null
-
-		if (newKey === this.key
-			&& result
-			&& this.template
-			&& this.template.canUpdateBy(result)
-		) {
-			template = this.template
-		}
-		else if (result) {
-			template = this.templates.get(newKey) ?? this.slot.makeTemplate(result.maker, result.context)
-		}
-
-		this.slot.updateExternalTemplate(template, result ? result.values : [])
-		this.key = newKey
-		this.template = template
-
-		if (template) {
-			this.templates.set(newKey, template)
-		}
-	}
-}
+/** Retain HTML templates by explicit key. */
+export const CacheableKeyedBlock = SharedCacheableKeyedBlock<CompiledTemplateResult, Template>
+export type CacheableKeyedBlock = SharedCacheableKeyedBlock<CompiledTemplateResult, Template>
 
 
-/** 
- * Make it by compiling:
- * ```
- * 	<lu:keyed weakCache ${...}>...</lu:keyed>
- * ```
- * Note key must be an object.
- */
-export class WeakCacheableKeyedBlock {
-
-	readonly slot: TemplateSlot
-
-	private key: object | undefined = undefined
-	private template: Template | null = null
-	private templates: WeakMap<object, Template | null> = new WeakMap()
-	
-	constructor(slot: TemplateSlot) {
-		this.slot = slot
-	}
-
-	update(newKey: object, result: CompiledTemplateResult | null) {
-		let template: Template | null = null
-
-		if (newKey === this.key
-			&& result
-			&& this.template
-			&& this.template.canUpdateBy(result)
-		) {
-			template = this.template
-		}
-		else if (newKey && result) {
-			template = this.templates.get(newKey) ?? this.slot.makeTemplate(result.maker, result.context)
-		}
-
-		this.slot.updateExternalTemplate(template, result ? result.values : [])
-		this.key = newKey
-		this.template = template
-
-		if (template) {
-			this.templates.set(newKey, template)
-		}
-	}
-}
+/** Allow unused object keys and their HTML templates to be collected. */
+export const WeakCacheableKeyedBlock = SharedWeakCacheableKeyedBlock<CompiledTemplateResult, Template>
+export type WeakCacheableKeyedBlock = SharedWeakCacheableKeyedBlock<CompiledTemplateResult, Template>

@@ -1,5 +1,5 @@
 import {UpdateQueue} from 'lupos'
-import {willHydrateFrom} from '../../../web/out'
+import {willHydrateFrom} from 'lupos.html'
 
 
 type NodeCache = {node: Node, childNodes: NodeCache[]}
@@ -61,6 +61,7 @@ export async function hydrateCom<T extends {new(el?: HTMLElement, willHydrate?: 
 	let com = new Com()
 	com.appendTo(document.body)
 	await UpdateQueue.untilComplete()
+
 	let outerHTML = com.el.outerHTML
 
 	com.remove()
@@ -80,4 +81,3 @@ export async function hydrateCom<T extends {new(el?: HTMLElement, willHydrate?: 
 		compare: () => cloner.compare(),
 	}
 }
-

@@ -1,4 +1,4 @@
-import {Binding} from './types'
+import {Binding} from 'lupos'
 
 
 /** Object used for `:class=${{class1: value1, class2: value2}}` */

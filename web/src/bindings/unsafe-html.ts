@@ -1,4 +1,4 @@
-import {Binding} from './types'
+import {Binding} from 'lupos'
 
 
 /**

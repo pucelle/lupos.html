@@ -1,4 +1,5 @@
-import {PerFrameTransitionEasingName, Transition, WebTransitionEasingName, getEasingFunction, makeMixer} from '../../../web/out'
+import {PerFrameTransitionEasingName, WebTransitionEasingName, getEasingFunction, makeMixer} from 'lupos'
+import {Transition} from '../../../web/out'
 import {describe, it, expect, vi} from 'vitest'
 
 

@@ -1,6 +1,6 @@
 import {getComponentByElement, willHydrateFrom} from './from-element'
 import {ComponentConstructor} from './types'
-import {PartCallbackParameterMask} from '../part'
+import {PartCallbackParameterMask} from 'lupos'
 
 
 /** Map custom element property to component property. */

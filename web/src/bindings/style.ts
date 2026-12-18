@@ -1,4 +1,4 @@
-import {Binding} from './types'
+import {Binding} from 'lupos'
 
 
 /**
@@ -46,8 +46,10 @@ export class StyleBinding implements Binding {
 		let o: Record<string, string> = {}
 
 		for (let item of value.split(/\s*;\s*/)) {
-			let [k, v] = item.split(/\s*:\s*/);
-			o[k] = v
+			let separator = item.indexOf(':')
+			if (separator > 0) {
+				o[item.slice(0, separator).trim()] = item.slice(separator + 1).trim()
+			}
 		}
 
 		return o

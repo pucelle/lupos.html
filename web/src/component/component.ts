@@ -1,9 +1,8 @@
-import {ContextVariableConstructor, EventFirer, UpdateQueue, beginTrack, endTrack, Updatable, promisify, untrack, trackGet, trackSet, IN_DEV, getIncrementalId, Observed} from 'lupos'
+import {ContextVariableConstructor, EventFirer, UpdateQueue, runTracked, Updatable, promisify, untrack, trackGet, trackSet, IN_DEV, getIncrementalId, Observed, SlotContentType, getComponentSlotParameter, Part, PartCallbackParameterMask} from 'lupos'
 import {TemplateStyle} from './style'
-import {addElementComponentMap, deleteElementComponentMap, completeHydration, getComponentByElement, needsHydrateFrom, recordSSRComponent} from './from-element'
-import {TemplateSlot, SlotPosition, SlotPositionType, CompiledTemplateResult, SlotContentType} from '../template'
+import {addElementComponentMap, deleteElementComponentMap, completeHydration, getComponentByElement, needsHydrateFrom, getComponentHydrationHash} from './from-element'
+import {TemplateSlot, SlotPosition, SlotPositionType, CompiledTemplateResult} from '../template'
 import {ComponentConstructor, RenderResult} from './types'
-import {getComponentSlotParameter, Part, PartCallbackParameterMask} from '../part'
 import {SlotRange} from '../template/slot-range'
 import {deleteContextVariables, getContextVariableDeclared, setContextVariable} from './context-variable'
 import {IN_SSR} from '../ssr'
@@ -155,6 +154,9 @@ export class Component<E = any> extends EventFirer<E & ComponentEvents> implemen
 	 */
 	static style: TemplateStyle | null = null
 
+	/** Stable declaration identity assigned by the compiler to each component class. */
+	declare static readonly HydrationHash?: string
+
 	/** Compiler will add this property after analysis render result. */
 	static SlotContentType: SlotContentType | null = null
 
@@ -196,6 +198,17 @@ export class Component<E = any> extends EventFirer<E & ComponentEvents> implemen
 	constructor(el: HTMLElement = document.createElement('div')) {
 		super()
 		this.el = el
+
+		// Root and dynamic components may have no compiler-created host.
+		let hash = getComponentHydrationHash(new.target)
+		if (hash) {
+			if (el.getAttribute('com') !== hash) {
+				el.setAttribute('com', hash)
+			}
+		}
+		else {
+			el.removeAttribute('com')
+		}
 
 		// Add the reference, so `:ref` can pick current com before it connected.
 		addElementComponentMap(this.el, this)
@@ -239,10 +252,6 @@ export class Component<E = any> extends EventFirer<E & ComponentEvents> implemen
 			this.$stateMask |= ComponentStateMask.Created
 			hydrationChildFrom = needsHydrateFrom(this.el)
 			this.$contentSlot = this.initContentSlot(hydrationChildFrom)
-
-			if (IN_SSR && hydrationChildFrom === undefined) {
-				recordSSRComponent(this.el, this.iid, this.constructor as ComponentConstructor)
-			}
 
 			this.onCreated()
 
@@ -379,17 +388,13 @@ export class Component<E = any> extends EventFirer<E & ComponentEvents> implemen
 
 	/** Update and track rendering contents. */
 	protected updateRendering() {
-		beginTrack(this)
-
 		let result: CompiledTemplateResult | CompiledTemplateResult[] | string | null
-		let meetsError = false
 
 		try {
-			result = this.render() as typeof result
+			result = runTracked(this, () => this.render(), () => this.connected) as typeof result
 		}
 		catch (err) {
 			result = null
-			meetsError = true
 
 			// Print current url when doing SSR.
 			if (IN_SSR) {
@@ -398,8 +403,6 @@ export class Component<E = any> extends EventFirer<E & ComponentEvents> implemen
 
 			console.warn(err)
 		}
-
-		endTrack(meetsError)
 
 		this.$contentSlot.update(result)
 	}
@@ -511,19 +514,7 @@ export class Component<E = any> extends EventFirer<E & ComponentEvents> implemen
 	 * Note if immediately disconnected, `callback` may never be called.
 	 */
 	whenUpdated(this: Component<{}>, callback: () => void) {
-		if (UpdateQueue.hasEnqueued(this)) {
-			this.once('updated', callback)
-		}
-		else {
-			Promise.resolve().then(() => {
-				if (UpdateQueue.hasEnqueued(this)) {
-					this.once('updated', callback)
-				}
-				else {
-					callback()
-				}
-			})
-		}
+		UpdateQueue.whenUpdated(this, handler => this.once('updated', handler), callback)
 	}
 
 	/** Returns a promise which will be resolved after the component is next time connected. */
@@ -742,4 +733,3 @@ export class Component<E = any> extends EventFirer<E & ComponentEvents> implemen
 		return this.connected
 	}
 }
-

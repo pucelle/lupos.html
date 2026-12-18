@@ -1,6 +1,5 @@
 import {Component} from '../component'
-import {Part, PartCallbackParameterMask} from '../part'
-import {Binding} from './types'
+import {Part, PartCallbackParameterMask, Binding} from 'lupos'
 
 
 const enum RefType {

@@ -13,10 +13,11 @@ export function setContextVariable(com: Component, prop: PropertyKey) {
 	ContextVariableUnionMap.set(com, prop, com)
 }
 
+/** Compiled getters read the property from this provider on every access. */
 export function getContextVariableDeclared(com: Component, prop: PropertyKey): Component | undefined {
 	let source = ContextVariableUnionMap.get(com, prop)
 	if (source) {
-		return (source as any)[prop]
+		return source
 	}
 
 	source = findContextVariableDeclared(com, prop)
@@ -41,8 +42,6 @@ function findContextVariableDeclared(com: Component, prop: PropertyKey): Compone
 			if (source) {
 				return source
 			}
-
-			return com
 		}
 
 		el = el.parentElement

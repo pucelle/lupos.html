@@ -1,8 +1,7 @@
+import {Template as SharedTemplate, getTemplatePartParameter, Part, PartCallbackParameterMask, PartConnectedState, PartPositionType} from 'lupos'
 import {SlotPosition, SlotStartInnerPositionType, SlotPositionType} from './slot-position'
 import {TemplateMaker, TemplateInitResult} from './template-maker'
-import {getTemplatePartParameter, Part, PartCallbackParameterMask, PartConnectedState, PartPositionType} from '../part'
 import {SlotPositionMap} from './slot-position-map'
-import {CompiledTemplateResult} from './template-result-compiled'
 
 
 /** 
@@ -16,7 +15,7 @@ const PositionMap = /*#__PURE__*/new SlotPositionMap()
  * Represents a template make from a template literal html`...`,
  * and bound with a context.
  */
-export class Template<A extends any[] = any[]> implements Part {
+export class Template<A extends any[] = any[]> extends SharedTemplate<TemplateMaker | null, any> implements Part {
 
 	/** 
 	 * Required, a template may be appended and wait to call connect callback.
@@ -25,8 +24,6 @@ export class Template<A extends any[] = any[]> implements Part {
 	protected connectedState: PartConnectedState = PartConnectedState.Disconnected
 
 	readonly el: HTMLTemplateElement
-	readonly maker: TemplateMaker | null
-	readonly context: any
 	readonly startInnerPosition: SlotPosition<SlotStartInnerPositionType>
 	readonly update: (values: A) => void
 
@@ -38,18 +35,12 @@ export class Template<A extends any[] = any[]> implements Part {
 	 * not `Maker.make(...)`. then can only update by `slot.updateTemplateOnly(...)`.
 	 */
 	constructor(initResult: TemplateInitResult, maker: TemplateMaker | null, context: any) {
-		this.maker = maker
-		this.context = context
+		super(maker, context)
 
 		this.el = initResult.el
 		this.startInnerPosition = initResult.position
 		this.parts = initResult.parts ?? []
 		this.update = initResult.update ?? noop
-	}
-
-	/** Whether can use `result` to do update. */
-	canUpdateBy(result: CompiledTemplateResult) {
-		return this.maker === result.maker && this.context === result.context
 	}
 
 	afterConnectCallback(param: PartCallbackParameterMask | 0) {

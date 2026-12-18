@@ -1,18 +1,5 @@
-import {EditType, getEditRecord} from '../structs/edit'
+import {EditType, ForBlock as SharedForBlock, ForBlockKey, ForBlockRenderFn, untrack, Updatable, UpdateQueue, getIncrementalId, Part, PartCallbackParameterMask, PartConnectedState} from 'lupos'
 import {CompiledTemplateResult, HydrateNodesSplitter, Template, TemplateSlot} from '../template'
-import {Part, PartCallbackParameterMask, PartConnectedState} from '../part'
-import {beginTrack, endTrack, trackGet, untrack, Updatable, UpdateQueue, getIncrementalId} from 'lupos'
-
-
-/** 
- * The render function to render each item,
- * pass it directly from original template.
- * This must be a fixed function, or it would can't be optimized.
- */
-type ForBlockRenderFn = (item: any, index: number) => CompiledTemplateResult
-
-/** Stable identity selector; null or undefined restores item-identity matching. */
-export type ForBlockKey<T> = keyof T | ((item: T) => unknown) | null | undefined
 
 
 /** 
@@ -32,19 +19,10 @@ export class ForBlock<T = any> implements Updatable, Part {
 
 	private connected: boolean = false
 	private hydrateNodes: ArrayLike<ChildNode> | undefined
-	private renderFn!: ForBlockRenderFn
-	private oldData: T[] = []
-	private newData: T[] = []
 	private templates: Template[] = []
 
-	/** Explicit identity selector, or no selector for legacy item matching. */
-	private key: ForBlockKey<T>
-
-	/** Snapshot keys rather than re-reading potentially mutated old items. */
-	private oldKeys: unknown[] = []
-
-	/** Keys collected alongside the current render under dependency tracking. */
-	private newKeys: unknown[] = []
+	/** The HTML part remains the only queue and dependency owner. */
+	private loop = new SharedForBlock<T, CompiledTemplateResult>(this, this, 'template')
 
 	constructor(slot: TemplateSlot) {
 		this.slot = slot
@@ -52,24 +30,13 @@ export class ForBlock<T = any> implements Updatable, Part {
 	}
 
 	/** Update render function. */
-	updateRenderFn(renderFn: ForBlockRenderFn) {
-		if (renderFn === this.renderFn) {
-			return
-		}
-
-		this.renderFn = renderFn
+	updateRenderFn(renderFn: ForBlockRenderFn<T, CompiledTemplateResult>) {
+		this.loop.updateRenderFn(renderFn)
 	}
 
-	/** Update the selector and schedule reconciliation even when the iterable is unchanged. */
+	/** Changing only the key selector may require row replacements. */
 	updateKey(key: ForBlockKey<T>) {
-		if (key === this.key) {
-			return
-		}
-
-		this.key = key
-		if (this.connected) {
-			this.willUpdate()
-		}
+		this.loop.updateKey(key)
 	}
 
 	afterConnectCallback(_param: PartCallbackParameterMask | 0) {
@@ -91,22 +58,14 @@ export class ForBlock<T = any> implements Updatable, Part {
 
 	/** Update data items. */
 	updateData(data: Iterable<T>) {
-
-		// Must clone, will compare it with the data when next time updating.
-		this.newData = [...data]
-
-		if (this.connected) {
-			this.willUpdate()
-		}
+		this.loop.updateData(data)
 	}
 
+	/** Detached templates resume updates when they reconnect. */
 	willUpdate() {
-
-		// Not like part tree, can connect at any time.
-		// Here when calls `willUpdate` means we should always enqueue.
-
-		// Component create earlier, update earlier.
-		UpdateQueue.enqueue(this)
+		if (this.connected) {
+			UpdateQueue.enqueue(this)
+		}
 	}
 
 	update() {
@@ -114,20 +73,45 @@ export class ForBlock<T = any> implements Updatable, Part {
 			return
 		}
 
-		if (this.hydrateNodes) {
-			this.hydrateData()
+		let rendered
+		try {
+			rendered = this.loop.renderItems(() => this.connected)
+		}
+		catch (error) {
+			console.warn(error)
 			return
 		}
 
-		let oldData = this.oldData
-		let newData = this.newData
-		let oldTs = this.templates
-		let newResults = this.renderItems()
-		let keyed = this.key !== null && this.key !== undefined
+		if (!this.connected) {
+			return
+		}
 
-		let editRecord = keyed
-			? getEditRecord(this.oldKeys, this.newKeys, false)
-			: getEditRecord(oldData, newData, true)
+		let {keys, results: newResults} = rendered
+
+		if (this.hydrateNodes) {
+			this.hydrateData(newResults)
+			this.loop.commit(keys)
+			return
+		}
+
+		let oldTs = this.templates
+		let editRecord = this.loop.getEdits(keys)
+		if (!editRecord) {
+			for (let i = 0; i < newResults.length; i++) {
+				let old = oldTs[i]
+				let result = newResults[i]
+				if (old.canUpdateBy(result)) {
+					old.update(result.values)
+				}
+				else {
+					oldTs[i] = this.createTemplate(result, old)
+					this.removeTemplate(old)
+				}
+			}
+			this.loop.commit(keys)
+
+			return
+		}
 
 		this.templates = []
 
@@ -139,25 +123,27 @@ export class ForBlock<T = any> implements Updatable, Part {
 
 			if (type === EditType.Leave || type === EditType.LeaveModify) {
 				if (fromT!.canUpdateBy(result!)) {
-					this.leaveTemplate(fromT!, result!)
+					fromT!.update(result!.values)
+					this.templates.push(fromT!)
 				}
 				else {
-					this.createTemplate(result!, fromT)
+					this.templates.push(this.createTemplate(result!, fromT))
 					this.removeTemplate(fromT!)
 				}
 			}
 			else if (type === EditType.Move || type === EditType.MoveModify) {
 				if (fromT!.canUpdateBy(result!)) {
 					this.moveTemplate(fromT!, nextOldT)
-					this.reuseTemplate(fromT!, result!)
+					this.updateTemplate(fromT!, result!)
+					this.templates.push(fromT!)
 				}
 				else {
 					this.removeTemplate(fromT!)
-					this.createTemplate(result!, nextOldT!)
+					this.templates.push(this.createTemplate(result!, nextOldT!))
 				}
 			}
 			else if (type === EditType.Insert) {
-				this.createTemplate(result!, nextOldT!)
+				this.templates.push(this.createTemplate(result!, nextOldT!))
 			}
 			else if (type === EditType.Delete) {
 				this.removeTemplate(fromT!)
@@ -165,51 +151,12 @@ export class ForBlock<T = any> implements Updatable, Part {
 		}
 
 		this.slot.updateExternalTemplateList(this.templates)
-		this.oldData = newData
-		this.oldKeys = this.newKeys
-	}
-
-	private renderItems(): CompiledTemplateResult[] {
-		beginTrack(this)
-
-		let results: CompiledTemplateResult[]
-		let meetsError = false
-
-		try {
-			let key = this.key
-			
-			this.newKeys = key === null || key === undefined ? this.newData : this.newData.map(item => {
-				if (typeof key === 'function') {
-					return key(item)
-				}
-				else {
-					if (typeof item === 'object' && item !== null || typeof item === 'function') {
-						trackGet(item, key)
-					}
-
-					return item[key]
-				}
-			})
-
-			results = this.newData.map((item, toIndex) => {
-				return this.renderFn(item, toIndex)
-			})
-		}
-		catch (err) {
-			results = []
-			meetsError = true
-			console.warn(err)
-		}
-
-		endTrack(meetsError)
-
-		return results
+		this.loop.commit(keys)
 	}
 
 	/** Hydrate data items. */
-	private hydrateData() {
+	private hydrateData(newResults: CompiledTemplateResult[]) {
 		let splitter = new HydrateNodesSplitter(this.hydrateNodes!)
-		let newResults = this.renderItems()
 	
 		this.templates = []
 
@@ -237,8 +184,6 @@ export class ForBlock<T = any> implements Updatable, Part {
 		splitter.clear()
 		this.slot.updateExternalTemplateList(this.templates)
 
-		this.oldData = this.newData
-		this.oldKeys = this.newKeys
 		this.hydrateNodes = undefined
 	}
 
@@ -255,29 +200,17 @@ export class ForBlock<T = any> implements Updatable, Part {
 		let t = result.maker.make(result.context)
 
 		this.insertTemplate(t, nextOldT)
-		t.update(result.values)
+		this.updateTemplate(t, result)
 
-		// `lu:for` use it's slot to cache child parts.
+		return t
+	}
+
+	/** A moved row may have been disconnected while changing position. */
+	private updateTemplate(t: Template, result: CompiledTemplateResult) {
+		t.update(result.values)
 		if (this.slot.connectedState === PartConnectedState.Connected) {
 			t.afterConnectCallback(PartCallbackParameterMask.FromOwnStateChange | PartCallbackParameterMask.AsDirectNode)
 		}
-
-		this.templates.push(t)
-	}
-
-	private leaveTemplate(t: Template, result: CompiledTemplateResult) {
-		t.update(result.values)
-		this.templates.push(t)
-	}
-
-	private reuseTemplate(t: Template, result: CompiledTemplateResult) {
-		t.update(result.values)
-		
-		if (this.slot.connectedState === PartConnectedState.Connected) {
-			t.afterConnectCallback(PartCallbackParameterMask.FromOwnStateChange | PartCallbackParameterMask.AsDirectNode)
-		}
-
-		this.templates.push(t)
 	}
 
 	private removeTemplate(t: Template) {

@@ -1,6 +1,5 @@
 import {Transition, TransitionResult} from '../transition'
-import {Binding} from './types'
-import {Part, PartCallbackParameterMask, PartConnectedState} from '../part'
+import {Binding, Part, PartCallbackParameterMask, PartConnectedState} from 'lupos'
 
 
 /** 

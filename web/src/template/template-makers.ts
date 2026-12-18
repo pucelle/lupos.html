@@ -3,7 +3,7 @@ import {TemplateInitResult, TemplateMaker} from './template-maker'
 import {SlotPosition, SlotPositionType, SlotStartInnerPositionType} from './slot-position'
 import {Component} from '../component'
 import {Template} from './template'
-import {PartPositionType} from '../part'
+import {PartPositionType} from 'lupos'
 
 
 /** Template has only a text node inside. */

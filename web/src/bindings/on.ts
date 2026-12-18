@@ -1,7 +1,5 @@
-import {DOMEvents, DOMModifiableEvents, EventType, InferEventHandler} from 'lupos'
+import {DOMEvents, DOMModifiableEvents, EventType, InferEventHandler, Binding, Part, PartCallbackParameterMask} from 'lupos'
 import {SimulatedEvents} from 'ff-kit'
-import {Binding} from './types'
-import {Part, PartCallbackParameterMask} from '../part'
 
 
 /** Both dom event and simulated events. */

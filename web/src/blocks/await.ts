@@ -1,6 +1,5 @@
-import {UpdateQueue} from 'lupos'
+import {AwaitBlock as SharedAwaitBlock, UpdateQueue, PartConnectedState} from 'lupos'
 import {RenderResult} from '../component'
-import {PartConnectedState} from '../part'
 import {CompiledTemplateResult, TemplateMaker, TemplateSlot} from '../template'
 
 
@@ -25,8 +24,12 @@ export class AwaitBlock {
 	readonly slot: TemplateSlot
 	readonly context: any
 
-	private promise: Promise<any> | null = null
-	private version: number = 0
+	/** An immediate resolution suppresses the deferred HTML fallback. */
+	private request = new SharedAwaitBlock<RenderResult>(result => {
+		if (this.slot.connectedState === PartConnectedState.Connected) {
+			this.updatePromised(result)
+		}
+	}, error => console.warn(error))
 
 	constructor(maker: TemplateMaker | null, slot: TemplateSlot, context: any) {
 		this.maker = maker
@@ -39,33 +42,16 @@ export class AwaitBlock {
 	 * for a micro task tick, then template will begin to update.
 	 */
 	update(promise: Promise<RenderResult>, values: any[]) {
-		if (promise === this.promise) {
+		if (!this.request.update(promise)) {
 			return
 		}
 
-		let version = ++this.version
-
+		let pending = this.request.pending
 		UpdateQueue.waitSeveralTicks().then(() => {
-			if (version !== this.version) {
-				return
-			}
-
-			this.updateDefault(values)
-		})
-
-		promise.then((result: RenderResult) => {
-			if (version !== this.version) {
-				return
-			}
-
-			this.version++
-
-			if (promise === this.promise && this.slot.connectedState === PartConnectedState.Connected) {
-				this.updatePromised(result)
+			if (pending === this.request.pending && this.slot.connectedState === PartConnectedState.Connected) {
+				this.updateDefault(values)
 			}
 		})
-
-		this.promise = promise
 	}
 	
 	private updateDefault(values: any[]) {

@@ -1,6 +1,5 @@
 import {deleteCrossFadeElementForPairOnly, setCrossFadeElementForPairOnly} from '../transition'
-import {Binding} from './types'
-import {Part} from '../part'
+import {Binding, Part} from 'lupos'
 
 
 /**

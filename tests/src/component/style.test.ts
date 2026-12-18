@@ -10,10 +10,15 @@ describe('Test component styles', () => {
 
 		addStyle(first as any)
 		await UpdateQueue.untilComplete()
+		let group = document.head.querySelector('style[lupos]')!
+		expect(group.textContent).toContain(first)
+		expect(group.textContent).not.toContain(second)
+
 		addStyle(second as any)
 		await UpdateQueue.untilComplete()
 
-		expect([...document.head.querySelectorAll('style')].some(el => el.textContent === first)).toBe(true)
-		expect([...document.head.querySelectorAll('style')].some(el => el.textContent === second)).toBe(true)
+		expect(document.head.querySelector('style[lupos]')).toBe(group)
+		expect(group.textContent!.split(first)).toHaveLength(2)
+		expect(group.textContent!.split(second)).toHaveLength(2)
 	})
 })

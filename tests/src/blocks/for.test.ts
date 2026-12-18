@@ -1,4 +1,4 @@
-import {Observed, trackSet, UpdateQueue} from 'lupos'
+import {ForBlockKey, Observed, PartCallbackParameterMask, trackSet, UpdateQueue} from 'lupos'
 import * as lupos from '../../../web/out'
 import {describe, it, expect} from 'vitest'
 
@@ -15,7 +15,7 @@ describe('Test For Block', () => {
 
 	let container = document.createElement('div')
 	let slot = new lupos.TemplateSlot(new lupos.SlotPosition(lupos.SlotPositionType.AfterContent, container), null)
-	slot.afterConnectCallback(lupos.PartCallbackParameterMask.AsDirectNode)
+	slot.afterConnectCallback(PartCallbackParameterMask.AsDirectNode)
 
 
 	it('For Block', async () => {
@@ -66,12 +66,12 @@ interface KeyedItem {
 function createKeyedFixture() {
 	let container = document.createElement('div')
 	let slot = new lupos.TemplateSlot(new lupos.SlotPosition(lupos.SlotPositionType.AfterContent, container), null)
-	slot.afterConnectCallback(lupos.PartCallbackParameterMask.AsDirectNode)
+	slot.afterConnectCallback(PartCallbackParameterMask.AsDirectNode)
 	return {container, slot}
 }
 
 /** Render replacement objects with a property name or callback selector. */
-function renderKeyed(items: KeyedItem[], key: lupos.ForBlockKey<KeyedItem> = 'id') {
+function renderKeyed(items: KeyedItem[], key: ForBlockKey<KeyedItem> = 'id') {
 	return lupos.html`<lu:for ${item, index} of ${items} key=${key}>
 		<div>${index}: ${item.label}</div>
 	</lu:for>`

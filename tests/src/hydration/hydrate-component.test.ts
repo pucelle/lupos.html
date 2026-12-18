@@ -1,5 +1,5 @@
 import {UpdateQueue} from 'lupos'
-import {Component, html} from '../../../web/out'
+import {Component, html, HTMLMaker} from 'lupos.html'
 import {describe, it, expect} from 'vitest'
 import {hydrateCom} from './utils'
 
@@ -22,6 +22,24 @@ describe('Hydration for component', () => {
 	})
 
 
+	it('uses the current constructor hash even when the HTML maker is shared', () => {
+		class First extends Component {}
+		class Second extends Component {}
+
+		// Numeric hashes must not be read back as indices on a later use.
+		Object.defineProperty(First, 'HydrationHash', {value: '1234'})
+		let maker = new HTMLMaker('<div com="0"></div>')
+		let first = maker.make(undefined, [First]).childAt(0) as Element
+		let second = maker.make(undefined, [Second]).childAt(0) as Element
+		expect(first.getAttribute('com')).toBe(First.HydrationHash)
+		expect(second.getAttribute('com')).toBe(Second.HydrationHash)
+		expect(first.getAttribute('com')).not.toBe(second.getAttribute('com'))
+
+		let hydrated = maker.make([first], [First])
+		expect(hydrated.childAt(0)).toBe(first)
+	})
+
+
 	it('hydrates child component', async () => {
 		class Test extends Component {
 			override render() {
@@ -35,9 +53,13 @@ describe('Hydration for component', () => {
 			}
 		}
 
-		let {compare} = await hydrateCom(Test)
+		let {com, compare} = await hydrateCom(Test, Test, el => {
+			expect(el.getAttribute('com')).toBe(Test.HydrationHash)
+			expect(el.firstElementChild!.getAttribute('com')).toBe(TestChild.HydrationHash)
+		})
 		await UpdateQueue.untilComplete()
 		compare()
+		expect(com.el.firstElementChild!.getAttribute('com')).toBe(TestChild.HydrationHash)
 	})
 
 

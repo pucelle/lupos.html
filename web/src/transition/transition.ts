@@ -1,5 +1,4 @@
-import {UpdateQueue} from 'lupos'
-import {PerFrameTransition, PerFrameTransitionOptions} from './per-frame-transition'
+import {UpdateQueue, PerFrameTransition, PerFrameTransitionOptions} from 'lupos'
 import {WebTransition, WebTransitionKeyFrame, WebTransitionOptions} from './web-transition'
 import {IN_SSR} from '../ssr'
 

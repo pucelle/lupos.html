@@ -1,6 +1,7 @@
+import type {TemplateMaker as SharedMaker} from 'lupos'
 import {SlotPosition, SlotStartInnerPositionType} from './slot-position'
 import {Template} from './template'
-import {Part, PartPositionType} from '../part'
+import {Part, PartPositionType} from 'lupos'
 
 
 /** Compiler compile a html`<div>...` to a `TemplateMaker(TemplateInitFn)`. */
@@ -30,7 +31,7 @@ export interface TemplateInitResult {
 
 
 /** Compile from any html`...`. */
-export class TemplateMaker {
+export class TemplateMaker implements SharedMaker<Template, any, ArrayLike<ChildNode>> {
 
 	private init: TemplateInitFN
 

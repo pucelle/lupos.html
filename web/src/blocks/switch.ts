@@ -1,6 +1,3 @@
-import {CacheableIfBlock} from './if'
-
-
 /** 
  * Make it by compiling:
  * 
@@ -12,4 +9,4 @@ import {CacheableIfBlock} from './if'
  *  </lu:switch>
  * ```
  */
-export const CacheableSwitchBlock = CacheableIfBlock
+export {CacheBlock as CacheableSwitchBlock} from './cache'

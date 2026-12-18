@@ -1,4 +1,4 @@
-import {css, Component, html, HTMLMaker, defineCustomElement, IN_SSR_PROD, onPageInit, RenderResult, willHydrateFrom} from '../../../web/out'
+import {css, Component, ComponentConstructor, html, HTMLMaker, defineCustomElement, IN_SSR_PROD, onPageInit, RenderResult, willHydrateFrom} from '../../../web/out'
 import {SSR} from '../../../ssr/out'
 import {asyncComputed, UpdateQueue} from 'lupos'
 import {describe, it, expect} from 'vitest'
@@ -15,10 +15,6 @@ class SSRTest extends Component {
 
 defineCustomElement('ssr-test', SSRTest)
 
-
-export function cleanHTML(code: string) {
-	return code.replace(/ iid="\d+"/g, '').replace(/ com="[^"]*"/g, ' com')
-}
 
 
 describe('SSR', () => {
@@ -43,7 +39,7 @@ describe('SSR', () => {
 	it('ssr render', async () => {
 		let ssr = new SSR('/')
 		let rendered = (await ssr.render(html`<SSRTest />`))
-		expect(cleanHTML(rendered)).toBe('<div class="ssr-test" com>SSR</div>')
+		expect(rendered).toBe(`<div class="ssr-test" com="${SSRTest.HydrationHash}">SSR</div>`)
 	})
 
 	it('omits inline SVGs and aria-hidden subtrees only inside ssr-clean when serializing', async () => {
@@ -160,7 +156,7 @@ describe('SSR', () => {
 		container.innerHTML = rendered
 		let element = container.querySelector('ssr-test.ssr-test[ssr]')!
 		expect(element.textContent).toBe('SSR')
-		expect(element.getAttribute('com')).toMatch(/^[A-Za-z0-9_-]{4}$/)
+		expect(element.getAttribute('com')).toBe(SSRTest.HydrationHash)
 	})
 
 	it('waits for async computed data and the render slots it creates', async () => {
@@ -251,7 +247,7 @@ describe('SSR', () => {
 			let updated = root.firstElementChild!
 			if (useDropMarker) {
 				expect(updated).not.toBe(icon)
-				expect(updated.getAttribute('com')).not.toBe(hash)
+				expect(updated.getAttribute('com')).toBe(DropMarker.HydrationHash)
 				expect(updated.className).toBe('drop-marker')
 				expect(updated.hasAttribute('style')).toBe(false)
 				expect(updated.querySelector('img')).toBeNull()
@@ -267,14 +263,16 @@ describe('SSR', () => {
 		}
 	})
 
-	it('formats distinct hashes for components with the same name without changing the DOM', async () => {
+	it('keeps distinct declaration hashes on same-name components before and after serialization', async () => {
 		class AnotherTest extends SSRTest {}
 		Object.defineProperty(AnotherTest, 'name', {value: SSRTest.name})
 
 		let ssr = new SSR('/?mode=production')
 		let components = [new SSRTest(), new AnotherTest()]
 		for (let component of components) {
-			expect(component.el.hasAttribute('com')).toBe(false)
+			let hash = (component.constructor as ComponentConstructor).HydrationHash
+			expect(hash).toMatch(/^[A-Za-z0-9_-]{4}$/)
+			expect(component.el.getAttribute('com')).toBe(hash)
 			component.appendTo(ssr.document.body)
 		}
 
@@ -283,7 +281,10 @@ describe('SSR', () => {
 		expect(new Set(hashes).size).toBe(2)
 		expect(output).not.toContain(' iid=')
 		for (let component of components) {
-			expect(component.el.getAttribute('com')).toBe(SSRTest.name)
+			let hash = (component.constructor as ComponentConstructor).HydrationHash
+			expect(component.el.getAttribute('com')).toBe(hash)
+			expect(component.el.hasAttribute('iid')).toBe(false)
+			expect(hashes).toContain(hash)
 			component.remove()
 		}
 	})

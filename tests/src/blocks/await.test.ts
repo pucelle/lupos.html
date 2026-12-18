@@ -1,4 +1,4 @@
-import {UpdateQueue} from 'lupos'
+import {PartCallbackParameterMask, UpdateQueue} from 'lupos'
 import * as lupos from '../../../web/out'
 import {describe, it, expect} from 'vitest'
 
@@ -16,7 +16,7 @@ describe('Test Await Block', () => {
 	let makeConnectedSlot = () => {
 		let container = document.createElement('div')
 		let slot = new lupos.TemplateSlot<null>(new lupos.SlotPosition(lupos.SlotPositionType.AfterContent, container), null)
-		slot.afterConnectCallback(lupos.PartCallbackParameterMask.AsDirectNode)
+		slot.afterConnectCallback(PartCallbackParameterMask.AsDirectNode)
 
 		return {container, slot}
 	}
@@ -96,7 +96,7 @@ describe('Test Await Block', () => {
 		await UpdateQueue.untilComplete()
 		expect(container.textContent).toEqual('Pending')
 
-		await slot.beforeDisconnectCallback(lupos.PartCallbackParameterMask.AsDirectNode)
+		await slot.beforeDisconnectCallback(PartCallbackParameterMask.AsDirectNode)
 		resolve!(lupos.html`Resolved`)
 		await Promise.resolve()
 		await UpdateQueue.untilComplete()

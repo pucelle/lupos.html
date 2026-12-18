@@ -1,4 +1,4 @@
-import {DOMEvents, UpdateQueue} from 'lupos'
+import {DOMEvents, PerFrameTransitionOptions, UpdateQueue} from 'lupos'
 import * as lupos from '../../../web/out'
 import {describe, it, expect, vi} from 'vitest'
 
@@ -6,7 +6,7 @@ import {describe, it, expect, vi} from 'vitest'
 describe('Test :transition', () => {
 
 	// Jest env has no web animation API.
-	const perFrameFade = lupos.Transition.define(function(el: HTMLElement, options: lupos.PerFrameTransitionOptions = {}) {
+	const perFrameFade = lupos.Transition.define(function(el: HTMLElement, options: PerFrameTransitionOptions = {}) {
 		return {
 			...options,
 			perFrame: (progress: number) => {

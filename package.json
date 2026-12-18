@@ -33,7 +33,7 @@
 		"test": "vitest"
 	},
 	"dependencies": {
-		"lupos": "^0.2.0",
+		"lupos": "^1.0.0",
 		"linkedom": "^0.18.12"
 	},
 	"devDependencies": {

@@ -1,4 +1,5 @@
-import {CompiledTemplateResult, SlotContentType, TemplateResult} from '../template'
+import {SlotContentType} from 'lupos'
+import {CompiledTemplateResult, TemplateResult} from '../template'
 import {Component} from './component'
 import {TemplateStyle} from './style'
 

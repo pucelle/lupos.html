@@ -1,5 +1,5 @@
 import {UpdateQueue} from 'lupos'
-import {Component, html} from '../../../web/out'
+import {Component, html} from 'lupos.html'
 import {describe, it} from 'vitest'
 import {hydrateCom} from './utils'
 

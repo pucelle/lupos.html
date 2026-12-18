@@ -1,25 +1,11 @@
 import {SlotPosition, SlotEndOuterPositionType} from './slot-position'
 import {Template} from './template'
 import {CompiledTemplateResult} from './template-result-compiled'
-import {Part, PartCallbackParameterMask, PartConnectedState} from '../part'
 import {NodeTemplateMaker, TextTemplateMaker} from './template-makers'
 import {TemplateMaker} from './template-maker'
 import {HydrateNodesSplitter} from './hydration-splitter'
-import {PrimitiveRenderResult, RenderResult} from '../component'
-import {IN_DEV, UpdateQueue} from 'lupos'
-
-
-/** 
- * Represents the type of the contents that can be included
- * in a template literal like `<tag>${...}<.tag>`.
- */
-export const enum SlotContentType {
-	TemplateResult = 0,
-	TemplateResultList = 1,
-	Text = 2,
-	Node = 3,
-	Promise = 4,
-}
+import {PrimitiveRenderResult} from '../component'
+import {AwaitBlock, IN_DEV, SlotContentType, TemplateListOperations, updateTemplateResultList, Part, PartCallbackParameterMask, PartConnectedState} from 'lupos'
 
 
 /** 
@@ -39,11 +25,14 @@ export class TemplateSlot<T extends SlotContentType | null = SlotContentType | n
 	/** End outer position, indicates where to put new content. */
 	readonly endOuterPosition: SlotPosition<SlotEndOuterPositionType>
 
-	private contentType: T | null = null
-	private knownContentType: boolean
+	/** A promise's resolved content can have a different type from its compiler hint. */
+	private contentType: SlotContentType | null = null
+	readonly knownContentType: T | null
 	private hydrateNodes: ArrayLike<ChildNode> | undefined
 	private content: Template | Template[] | null = null
-	private promise: Promise<RenderResult> | null = null
+	private request?: AwaitBlock<PrimitiveRenderResult>
+	private settled?: {value: PrimitiveRenderResult}
+	private listOperations?: TemplateListOperations<Template, CompiledTemplateResult>
 
 	constructor(
 		endOuterPosition: SlotPosition<SlotEndOuterPositionType>,
@@ -51,8 +40,7 @@ export class TemplateSlot<T extends SlotContentType | null = SlotContentType | n
 		hydrateNodes: ArrayLike<ChildNode> | undefined = undefined
 	) {
 		this.endOuterPosition = endOuterPosition
-		this.contentType = knownType as T
-		this.knownContentType = knownType !== null
+		this.knownContentType = knownType
 		this.hydrateNodes = hydrateNodes
 	}
 
@@ -84,6 +72,13 @@ export class TemplateSlot<T extends SlotContentType | null = SlotContentType | n
 		}
 
 		this.connectedState = PartConnectedState.Connected
+		this.request?.connect()
+		if (this.settled) {
+			let {value} = this.settled
+			this.settled = undefined
+			this.applyContent(value, this.identifyContentType(value))
+			return
+		}
 
 		// May haven't get updated.
 		if (!this.content) {
@@ -107,6 +102,7 @@ export class TemplateSlot<T extends SlotContentType | null = SlotContentType | n
 			return
 		}
 
+		this.request?.disconnect()
 		let promiseMay: Promise<void> | void = undefined
 
 		if (this.contentType === SlotContentType.TemplateResult) {
@@ -161,28 +157,20 @@ export class TemplateSlot<T extends SlotContentType | null = SlotContentType | n
 	 * Note value must be strictly of the content type specified.
 	 */
 	update(value: unknown) {
-		let newContentType: T | null
-
-		// Even known content type, value may become null when meet render error.
-		if (value === null) {
-			newContentType = null
-
-			if (this.knownContentType) {
-				this.knownContentType = false
-			}
-		}
-		else if (this.knownContentType) {
-			newContentType = this.contentType
-		}
-		else {
-			newContentType = this.identifyContentType(value)
+		let type = value == null ? null : this.knownContentType ?? this.identifyContentType(value)
+		if (type !== SlotContentType.Promise) {
+			this.request?.dispose()
+			this.settled = undefined
 		}
 
-		if (newContentType !== this.contentType) {
-			if (newContentType !== SlotContentType.Promise) {
-				this.clearContent()
-				this.contentType = newContentType
-			}
+		this.applyContent(value, type)
+	}
+
+	/** Retain the previous nodes until their replacement promise settles. */
+	private applyContent(value: unknown, newContentType: SlotContentType | null) {
+		if (newContentType !== SlotContentType.Promise && newContentType !== this.contentType) {
+			this.clearContent()
+			this.contentType = newContentType
 		}
 
 		if (this.hydrateNodes) {
@@ -203,25 +191,26 @@ export class TemplateSlot<T extends SlotContentType | null = SlotContentType | n
 			this.updateNode(value as ChildNode)
 		}
 		else if (newContentType === SlotContentType.Promise) {
-			if (value !== this.promise) {
-				this.promise = value as Promise<PrimitiveRenderResult>;
-
-				let update = (value as Promise<PrimitiveRenderResult>).then(result => {
-					if (this.promise === value && this.connectedState === PartConnectedState.Connected) {
-						this.update(result)
-					}
-				})
-				UpdateQueue.trackAsyncUpdate(update)
-			}
+			this.updatePromise(value as Promise<PrimitiveRenderResult>)
 		}
+	}
 
-		
-		// If update with a promise, later with a normal value,
-		// here should clear the promise to avoid it updated.
-		if (newContentType !== SlotContentType.Promise
-			&& this.promise
-		) {
-			this.promise = null
+	/** Reuse the same request during hydration and ordinary rendering. */
+	private updatePromise(value: Promise<PrimitiveRenderResult>) {
+		this.request ??= new AwaitBlock<PrimitiveRenderResult>(result => {
+			if (this.connectedState === PartConnectedState.Connected) {
+				this.applyContent(result, this.identifyContentType(result))
+			}
+			else {
+				this.settled = {value: result}
+			}
+		}, error => console.warn(error))
+
+		if (this.request.update(value)) {
+			this.settled = undefined
+			if (this.connectedState === PartConnectedState.Connected) {
+				this.request.connect()
+			}
 		}
 	}
 
@@ -247,17 +236,7 @@ export class TemplateSlot<T extends SlotContentType | null = SlotContentType | n
 			this.hydrateNodes = undefined
 		}
 		else if (newContentType === SlotContentType.Promise) {
-			if (value !== this.promise) {
-				this.promise = value as Promise<PrimitiveRenderResult>;
-
-				(value as Promise<PrimitiveRenderResult>).then(result => {
-					if (this.promise === value && this.connectedState === PartConnectedState.Connected) {
-						this.contentType = this.identifyContentType(result)
-						this.hydrate(result, this.contentType)
-						this.promise = null
-					}
-				})
-			}
+			this.updatePromise(value as Promise<PrimitiveRenderResult>)
 		}
 		else {
 			for (let i = this.hydrateNodes!.length - 1; i >= 0; i--) {
@@ -269,24 +248,24 @@ export class TemplateSlot<T extends SlotContentType | null = SlotContentType | n
 	}
 
 	/** Identify content type by value. */
-	private identifyContentType(value: unknown): T | null {
+	private identifyContentType(value: unknown): SlotContentType | null {
 		if (value === null || value === undefined) {
 			return null
 		}
 		else if (value instanceof CompiledTemplateResult) {
-			return SlotContentType.TemplateResult as T
+			return SlotContentType.TemplateResult
 		}
 		else if (Array.isArray(value)) {
-			return SlotContentType.TemplateResultList as T
+			return SlotContentType.TemplateResultList
 		}
 		else if (value instanceof Node) {
-			return SlotContentType.Node as T
+			return SlotContentType.Node
 		}
 		else if (value instanceof Promise) {
-			return SlotContentType.Promise as T
+			return SlotContentType.Promise
 		}
 		else {
-			return SlotContentType.Text as T
+			return SlotContentType.Text
 		}
 	}
 
@@ -357,51 +336,31 @@ export class TemplateSlot<T extends SlotContentType | null = SlotContentType | n
 
 	/** Update from a template result list. */
 	private updateTemplateResultList(trs: CompiledTemplateResult[]) {
-		let content = this.content as Template[] | null
-		if (!content) {
-			content = this.content = []
+		if (IN_DEV && trs.some(result => !(result instanceof CompiledTemplateResult))) {
+			throw new Error('List content must contain only TemplateResult instances.')
 		}
 
-		// Update shared part.
-		for (let i = 0; i < trs.length; i++) {
-			let oldT = i < content.length ? content[i] : null
-			let tr = trs[i]
+		this.listOperations ??= {
+			replace: (result, _old, before) => {
+				let template = result.maker.make(result.context)
+				this.insertTemplate(template, before ?? null)
 
-			if (IN_DEV && !(tr instanceof CompiledTemplateResult)) {
-				throw new Error(`List content within a '\${[...]}' must all be TemplateResult`)
-			}
-
-			if (oldT && oldT.canUpdateBy(tr)) {
-				oldT.update(tr.values)
-			}
-			else {
-				let newT = tr.maker.make(tr.context)
-				let nextOldT = i < content.length - 1 ? content[i + 1] : null
-
-				if (oldT) {
-					this.removeTemplate(oldT)
+				try {
+					template.update(result.values)
+					if (this.connectedState === PartConnectedState.Connected) {
+						template.afterConnectCallback(PartCallbackParameterMask.FromOwnStateChange | PartCallbackParameterMask.AsDirectNode)
+					}
 				}
-				
-				this.insertTemplate(newT, nextOldT)
-				newT.update(tr.values)
-
-				if (this.connectedState === PartConnectedState.Connected) {
-					newT.afterConnectCallback(PartCallbackParameterMask.FromOwnStateChange | PartCallbackParameterMask.AsDirectNode)
+				catch (error) {
+					this.removeTemplate(template)
+					throw error
 				}
-
-				content[i] = newT
-			}
+				return template
+			},
+			remove: template => this.removeTemplate(template),
 		}
 
-		// Remove rest part.
-		if (trs.length < content.length) {
-			for (let i = trs.length; i < content.length; i++) {
-				let oldT = content[i]
-				this.removeTemplate(oldT)
-			}
-
-			content.splice(trs.length, content.length - trs.length)
-		}
+		this.content = updateTemplateResultList(this.content as Template[] ?? [], trs, this.listOperations)
 	}
 
 	/** Update from a template result list. */
@@ -526,7 +485,7 @@ export class TemplateSlot<T extends SlotContentType | null = SlotContentType | n
 				}
 			}
 
-			this.contentType = newT ? SlotContentType.TemplateResult as T : null
+			this.contentType = newT ? SlotContentType.TemplateResult : null
 			this.content = newT
 		}
 	}
@@ -537,7 +496,7 @@ export class TemplateSlot<T extends SlotContentType | null = SlotContentType | n
 	 * Note it will not connect target template list.
 	 */
 	updateExternalTemplateList(list: Template[]) {
-		this.contentType = SlotContentType.TemplateResultList as T
+		this.contentType = SlotContentType.TemplateResultList
 		this.content = list
 	}
 }

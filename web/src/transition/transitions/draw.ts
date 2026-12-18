@@ -1,4 +1,4 @@
-import {PerFrameTransitionOptions} from '../per-frame-transition'
+import {PerFrameTransitionOptions} from 'lupos'
 import {TransitionProperties, Transition} from '../transition'
 import {assignWithoutKeys} from './utils'
 

@@ -40,12 +40,11 @@ class ToUpdateStyle implements Updatable {
 			code: `/* ${name} */\n` + style
 		})
 
-		// Only when not in SSR, will enqueue.
-		// And only need to enqueue for once.
+		// The queue coalesces additions until the next flush.
 		if (IN_SSR) {
 			needsFlushStyles = true
 		}
-		else if (this.styles.size === 1) {
+		else {
 			this.willUpdate()
 		}
 	}
