@@ -22,21 +22,42 @@ describe('Hydration for component', () => {
 	})
 
 
-	it('uses the current constructor hash even when the HTML maker is shared', () => {
+	it.each(['1234', 'A-_0'])('matches the literal component hash %s', hash => {
+		let maker = new HTMLMaker(`<div com="${hash}"></div>`)
+		let first = maker.make(undefined).childAt(0) as Element
+		expect(first.getAttribute('com')).toBe(hash)
+		expect(maker.make([first]).childAt(0)).toBe(first)
+
+		first.setAttribute('com', '5678')
+		let replaced = maker.make([first]).childAt(0) as Element
+		expect(replaced).not.toBe(first)
+		expect(replaced.getAttribute('com')).toBe(hash)
+	})
+
+
+	it('replaces a runtime-selected named host and preserves its projected children', async () => {
 		class First extends Component {}
 		class Second extends Component {}
+		let Selected = First
 
-		// Numeric hashes must not be read back as indices on a later use.
-		Object.defineProperty(First, 'HydrationHash', {value: '1234'})
-		let maker = new HTMLMaker('<div com="0"></div>')
-		let first = maker.make(undefined, [First]).childAt(0) as Element
-		let second = maker.make(undefined, [Second]).childAt(0) as Element
-		expect(first.getAttribute('com')).toBe(First.HydrationHash)
-		expect(second.getAttribute('com')).toBe(Second.HydrationHash)
-		expect(first.getAttribute('com')).not.toBe(second.getAttribute('com'))
+		class Page extends Component {
+			protected override render() {
+				return html`<Selected><span>Child</span></Selected>`
+			}
+		}
 
-		let hydrated = maker.make([first], [First])
-		expect(hydrated.childAt(0)).toBe(first)
+		let original: Element
+		let child: Element
+		let {com} = await hydrateCom(Page, Page, el => {
+			original = el.firstElementChild!
+			child = el.querySelector('span')!
+			expect(original.getAttribute('com')).toBe(First.HydrationHash)
+			Selected = Second
+		})
+		await UpdateQueue.untilComplete()
+		expect(com.el.firstElementChild).not.toBe(original!)
+		expect(com.el.firstElementChild!.getAttribute('com')).toBe(Second.HydrationHash)
+		expect(com.el.querySelector('span')).toBe(child!)
 	})
 
 

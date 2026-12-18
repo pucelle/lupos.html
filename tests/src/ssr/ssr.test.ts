@@ -212,9 +212,6 @@ describe('SSR', () => {
 			}
 		}
 
-		// Exercise both URL-safe characters regardless of the compiled file path.
-		Object.defineProperty(CraftIcon, 'HydrationHash', {value: 'A-_0'})
-
 		class Page extends Component {
 			useDropMarker: boolean = false
 
@@ -236,7 +233,7 @@ describe('SSR', () => {
 			let root = host.firstElementChild as HTMLElement
 			let icon = root.firstElementChild!
 			let hash = icon.getAttribute('com')
-			expect(hash).toBe('A-_0')
+			expect(hash).toBe(CraftIcon.HydrationHash)
 
 			willHydrateFrom(root, root.firstChild)
 			let page = new Page(root)
