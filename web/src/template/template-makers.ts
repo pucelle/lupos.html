@@ -3,7 +3,7 @@ import {TemplateInitResult, TemplateMaker} from './template-maker'
 import {SlotPosition, SlotPositionType, SlotStartInnerPositionType} from './slot-position'
 import {Component} from '../component'
 import {Template} from './template'
-import {PartPositionType} from 'lupos'
+import {Part, PartPositionType} from 'lupos'
 
 
 /** Template has only a text node inside. */
@@ -67,7 +67,7 @@ export const NodeTemplateMaker = /*#__PURE__*/new TemplateMaker(function(_$conte
  * Make a template to contain only a component inside as it's part.
  * It can automatically call the connect and disconnect callbacks of the component.
  */
-export function makeTemplateByComponent(com: Component): Template {
+export function makeTemplateByComponent(com: Component, events?: Part): Template {
 	let el = document.createElement('template')
 	let position = new SlotPosition<SlotStartInnerPositionType>(SlotPositionType.Before, com.el)
 
@@ -76,7 +76,9 @@ export function makeTemplateByComponent(com: Component): Template {
 	return new Template({
 		el,
 		position,
-		parts: [[com, PartPositionType.DirectChildNode]],
+		parts: events
+			? [[events, PartPositionType.DirectChildNode], [com, PartPositionType.DirectChildNode]]
+			: [[com, PartPositionType.DirectChildNode]],
 	}, null, null)
 }
 

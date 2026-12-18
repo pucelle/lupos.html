@@ -30,6 +30,7 @@
 		"prepublish": "npm run build",
 		"build-test": "cd tests && luc -e",
 		"watch-test": "cd tests && luc -e -w",
+		"benchmark:events": "npm run build-test && node tests/benchmarks/events.mjs",
 		"test": "vitest"
 	},
 	"dependencies": {

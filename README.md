@@ -218,3 +218,21 @@ You should config your bundle tool to eliminate `IN_SSR` by replacing it to `fal
 ## License
 
 MIT
+
+
+## DOM event bindings
+
+Both `:on` and `?:on` are built in. The compiler imports `OnBinding` from `lupos.html` automatically. Import it yourself only when constructing a binding directly.
+
+The compiler groups static event names on each element into one `Events` part. It connects after insertion and releases listeners on disconnection. Component events, including `@@`, use the component emitter. Simulated events use their existing processors.
+
+```ts
+return html`
+    <button @click=${this.select} @mousedown.prevent=${this.press}>Select</button>
+    <button :on=${'click', this.select, {delegate: false}}>Native click</button>
+`
+```
+
+Eligible DOM events bubble to a shared document listener. Use the native opt-out for non-bubbling synthetic events or when native ancestor ordering matters. Capture and passive modifiers also select native registration.
+
+Run `npm run benchmark:events` after building the linked packages to compare both policies in Chromium. The benchmark uses the same compiled 200-button view in both cases. Its native run injects the opt-out in the served binding module. Heap figures estimate retained JavaScript memory per mounted view after forced collection and exclude native DOM memory.

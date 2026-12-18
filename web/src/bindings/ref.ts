@@ -1,5 +1,5 @@
 import {Component} from '../component'
-import {Part, PartCallbackParameterMask, Binding} from 'lupos'
+import {RefBindingBase, PartCallbackParameterMask, Binding} from 'lupos'
 
 
 const enum RefType {
@@ -27,80 +27,38 @@ const enum RefType {
  * - If element where `:ref` attached get re-used, ref function will not be called.
  * - If element get disconnect from parental state change, ref function will not be called.
  */
-export class RefBinding implements Binding, Part {
+export class RefBinding extends RefBindingBase<Component | Element | Binding> implements Binding {
 
+	/** Element hosting the target component. */
 	protected readonly el: Element
-	protected readonly context: any
 
-	/** Cache the referenced binding or component across template reconnections. */
-	protected refValue: Component | Element | Binding | null = null
-
-	/** Whether reference element, or component, or binding. */
-	protected refType: RefType = RefType.Element
-	
-	/** Compiler will compile `this.prop` -> `r => this.prop = r` */
-	protected refFn: ((value: any) => void) | null = null
-
-	/** Whether has been referenced, like connected state. */
-	protected refed: boolean = false
+	/** Select the concrete HTML target before publishing a reference. */
+	protected refType: RefType
 
 	constructor(el: Element, context: any, modifiers: ('el' | 'com' | 'binding')[] = []) {
+		super(context)
 		this.el = el
-		this.context = context
-
-		this.refType = modifiers.includes('el')
-			? RefType.Element
-			: modifiers.includes('com')
-			? RefType.Component
-			: modifiers.includes('binding')
-			? RefType.Binding
+		this.refType = modifiers.includes('el') ? RefType.Element
+			: modifiers.includes('com') ? RefType.Component
+			: modifiers.includes('binding') ? RefType.Binding
 			: RefType.Element
 	}
 
-	update(refFn: (value: Component | Element | Binding | null) => void) {
-		this.refFn = refFn
-	}
-
-	/** For setting referenced binding. */
-	setRefValue(value: Component | Element | Binding | null) {
-		this.refValue = value
-	}
-
-	afterConnectCallback(_param: PartCallbackParameterMask | 0) {
-		if (!this.refFn || this.refed) {
-			return
-		}
-
+	/** The component may be unavailable until connection. */
+	override afterConnectCallback(param: PartCallbackParameterMask | 0) {
 		if (this.refType === RefType.Element) {
-			this.refFn!.call(this.context, this.el)
-			this.refed = true
+			this.setRefValue(this.el)
 		}
-		else if (this.refType === RefType.Component) {
-
-			// Component may disconnect and not connected yet,
-			// so `Component.from(this.el)` returns undefined.
-			let com = this.refValue as Component | null ?? Component.from(this.el)
-
-			if (com) {
-				this.refValue = com
-				this.refFn!.call(this.context, com)
-				this.refed = true
-			}
+		else if (this.refType === RefType.Component && !this.refValue) {
+			this.setRefValue(Component.from(this.el) ?? null)
 		}
-		else {
-			this.refFn!.call(this.context, this.refValue)
-			this.refed = !!this.refValue
-		}
+		super.afterConnectCallback(param)
 	}
 
-	beforeDisconnectCallback(param: PartCallbackParameterMask | 0) {
-		if ((param & PartCallbackParameterMask.FromOwnStateChange) === 0) {
-			return
-		}
-
-		if (this.refFn && this.refed) {
-			this.refFn.call(this.context, null)
-			this.refed = false
+	/** An ancestor leaving the document does not change HTML template ownership. */
+	override beforeDisconnectCallback(param: PartCallbackParameterMask | 0) {
+		if (param & PartCallbackParameterMask.FromOwnStateChange) {
+			super.beforeDisconnectCallback(param)
 		}
 	}
 }

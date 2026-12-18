@@ -1,3 +1,4 @@
+import type {Part} from 'lupos'
 import {Component, ComponentConstructor} from '../component'
 import {SlotRange, TemplateSlot, makeTemplateByComponent} from '../template'
 import {matchDynamicComponent} from '../template/html-locator'
@@ -8,7 +9,7 @@ import {matchDynamicComponent} from '../template/html-locator'
  * and update latest component reference.
  * get this binder as a function.
  */
-type DynamicComponentBinder = (com: Component) => void
+type DynamicComponentBinder = (com: Component) => Part | void
 
 
 /** 
@@ -47,7 +48,7 @@ export class DynamicComponentBlock {
 		}
 
 		let com = new NewCom(el)
-		this.binder(com)
+		let events = this.binder(com)
 
 		if (this.com) {
 			this.com.$transferSlotContents(com)
@@ -62,7 +63,7 @@ export class DynamicComponentBlock {
 			}
 		}
 	
-		let template = makeTemplateByComponent(com)
+		let template = makeTemplateByComponent(com, events || undefined)
 		this.slot.updateExternalTemplate(template, [])
 
 		this.Com = NewCom
