@@ -229,11 +229,11 @@ The compiler groups static event names on each element into one `Events` part. I
 ```ts
 return html`
     <button @click=${this.select} @mousedown.prevent=${this.press}>Select</button>
-    <button :on=${'click', this.select, {delegate: false}}>Native click</button>
+    <button @click.native.stop=${this.select}>Select locally</button>
 `
 ```
 
-Eligible DOM events bubble to a shared document listener. Use the native opt-out for non-bubbling synthetic events or when native ancestor ordering matters. Capture and passive modifiers also select native registration.
+Eligible DOM events bubble to a shared document listener. Use `.native` for non-bubbling synthetic events or when a listener must run before native handlers on ancestors. On a component tag, `@click.native` listens directly on the host element even if the component declares `click`. Use `@@click` for the component emitter. Dynamic `:on` bindings can pass `{delegate: false}` as the third argument or include `'native'` in the fourth argument’s modifier list. Capture and passive modifiers also select native registration.
 
 Run `npm run benchmark:events` after building the linked packages to compare both policies in Chromium. The benchmark uses the same compiled 200-button view in both cases. Its native run injects the opt-out in the served binding module. Heap figures estimate retained JavaScript memory per mounted view after forced collection and exclude native DOM memory.
 

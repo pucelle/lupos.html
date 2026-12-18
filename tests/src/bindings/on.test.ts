@@ -127,6 +127,59 @@ describe('HTML event parts', () => {
 		part.beforeDisconnectCallback(0)
 	})
 
+	it('groups direct and delegated events and releases both on disconnect', async () => {
+		class Test extends Component {
+
+			/** Switch callback without installing another native listener. */
+			alternate = false
+
+			/** Record the order of handler delivery. */
+			log: string[] = []
+
+			/** First click handler. */
+			first() {
+				this.log.push('first')
+			}
+
+			/** Replacement click handler. */
+			second() {
+				this.log.push('second')
+			}
+
+			/** Only the click and keyboard handlers opt out of delegation. */
+			override render() {
+				return html`<button
+					@click.native.stop=${this.alternate ? this.second : this.first}
+					@keydown.native=${e => this.log.push(e.key)}
+					@mouseup=${() => this.log.push('up')}
+				/>`
+			}
+		}
+
+		let view = new Test()
+		view.appendTo(document.body)
+		await UpdateQueue.untilComplete()
+		let button = view.el.querySelector('button')!
+		let ancestor = vi.fn()
+		view.el.addEventListener('click', ancestor)
+		button.click()
+		button.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter'}))
+		button.dispatchEvent(new Event('mouseup'))
+		expect(view.log).toEqual(['first', 'Enter'])
+		expect(ancestor).not.toHaveBeenCalled()
+
+		view.alternate = true
+		await UpdateQueue.untilComplete()
+		button.dispatchEvent(new Event('click'))
+		button.dispatchEvent(new Event('mouseup', {bubbles: true}))
+		expect(view.log).toEqual(['first', 'Enter', 'second', 'up'])
+
+		await view.remove()
+		button.click()
+		button.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'}))
+		expect(view.log).toHaveLength(4)
+	})
+
 	it('compiles :on with a per-registration opt-out', async () => {
 		class Test extends Component {
 			/** Count non-bubbling deliveries. */

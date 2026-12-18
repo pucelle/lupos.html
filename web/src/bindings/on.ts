@@ -16,6 +16,12 @@ export type EventOptionsMixed<T extends EventTypeMixed = EventTypeMixed> =
 	T extends SimulatedEvents.EventType ? SimulatedEvents.Options : DOMEventOptions
 
 
+/** Native registration only applies to DOM events. */
+type EventModifierMixed<T extends EventTypeMixed> = T extends SimulatedEvents.EventType
+	? Exclude<DOMModifiableEvents.EventModifierByType<T>, 'native'>
+	: DOMModifiableEvents.EventModifierByType<T>
+
+
 /** Compiler entries alternate event name and handler, followed by optional modifiers. */
 type EventEntry = EventTypeMixed | EventHandlerMixed | string[]
 
@@ -113,7 +119,7 @@ export class OnBinding implements Binding, Part {
 		type: T,
 		handler: EventHandlerMixed<T> | null,
 		options?: EventOptionsMixed<T>,
-		modifiers?: DOMModifiableEvents.EventModifierByType<T>[]
+		modifiers?: EventModifierMixed<T>[]
 	) {
 		let changed = this.type !== type
 			|| !ObjectUtils.deepEqual(this.options, options, 1)
