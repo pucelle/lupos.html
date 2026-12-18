@@ -236,3 +236,28 @@ return html`
 Eligible DOM events bubble to a shared document listener. Use the native opt-out for non-bubbling synthetic events or when native ancestor ordering matters. Capture and passive modifiers also select native registration.
 
 Run `npm run benchmark:events` after building the linked packages to compare both policies in Chromium. The benchmark uses the same compiled 200-button view in both cases. Its native run injects the opt-out in the served binding module. Heap figures estimate retained JavaScript memory per mounted view after forced collection and exclude native DOM memory.
+
+## Property bags
+
+Use `:props` to set several properties on a native element or a component instance. The compiler imports the binding automatically. The shared `Props<T>` type from `lupos` selects writable public properties and excludes methods and internal names.
+
+```ts
+import type {Props} from 'lupos'
+import {Component, html} from 'lupos.html'
+
+class SearchBox extends Component {
+    input: Props<HTMLInputElement> = {placeholder: 'Search', disabled: false}
+    hint: Props<HTMLSpanElement> | null = null
+
+    override render() {
+        return html`
+            <input :props=${this.input} .type=${'search'} />
+            <span ?:props=${this.hint, this.hint}>Search by name</span>
+        `
+    }
+}
+```
+
+On a component tag such as `<Badge :props=${this.badge} />`, use `Props<Badge>`. Explicit `.property` and `..property` inputs take priority in either order. Use one bag per tag. Changes to observed keys update the target even when the bag keeps its identity.
+
+Removing a key restores the value it had before the bag first set it. Passing `null` or `undefined` restores all owned properties. A false `?:props` guard also restores them and skips evaluation of the bag.
