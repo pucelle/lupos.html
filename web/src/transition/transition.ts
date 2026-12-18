@@ -1,4 +1,4 @@
-import {UpdateQueue, PerFrameTransition, PerFrameTransitionOptions} from 'lupos'
+import {TransitionResult as SharedResult, TransitionPropertiesGetter as SharedGetter, UpdateQueue, PerFrameTransition, PerFrameTransitionOptions} from 'lupos'
 import {WebTransition, WebTransitionKeyFrame, WebTransitionOptions} from './web-transition'
 import {IN_SSR} from '../ssr'
 
@@ -52,7 +52,7 @@ export type TransitionProperties = WebTransitionProperties
  * Normally you should choose returning `startFrame` and `endFrame` to use web transition.
  */
 export type TransitionPropertiesGetter<E extends Element, O extends PerFrameTransitionOptions | undefined>
-	= (el: E, options: O, phase: 'enter' | 'leave') => TransitionProperties | null | Promise<TransitionProperties | null>
+	= SharedGetter<E, O, TransitionProperties>
 
 /** 
  * Calls `Transition.define` returned.
@@ -66,16 +66,9 @@ export type DefinedTransition<E extends Element = Element, O extends PerFrameTra
  * Intermediate class generate from instantiating a defined transition.
  * It caches options for later playing.
  */
-export class TransitionResult<E extends Element = Element, O extends PerFrameTransitionOptions = any>{
-
-	readonly getter: TransitionPropertiesGetter<E, O>
-	readonly options: O
-
-	constructor(getter: TransitionPropertiesGetter<E, O>, options: O = {} as any) {
-		this.getter = getter
-		this.options = options
-	}
-}
+export const TransitionResult = SharedResult<Element, any, TransitionProperties>
+export type TransitionResult<E extends Element = Element, O extends PerFrameTransitionOptions = any>
+	= SharedResult<E, O, TransitionProperties>
 
 
 /** Mixed transition type, enum of two, either web or per-frame. */
@@ -117,9 +110,7 @@ export class Transition {
 		getter: TransitionPropertiesGetter<E, O>
 	): (options?: O) => TransitionResult<E, O>
 	{
-		return function(options: O | undefined) {
-			return new TransitionResult(getter, options)
-		}
+		return SharedResult.define(getter)
 	}
 
 

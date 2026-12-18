@@ -1,4 +1,4 @@
-import {Template as SharedTemplate, getTemplatePartParameter, Part, PartCallbackParameterMask, PartConnectedState, PartPositionType} from 'lupos'
+import {DIRECT_PART_CHANGE, disconnectParts, Template as SharedTemplate, getTemplatePartParameter, Part, PartCallbackParameterMask, PartConnectedState, PartPositionType} from 'lupos'
 import {SlotPosition, SlotStartInnerPositionType, SlotPositionType} from './slot-position'
 import {TemplateMaker, TemplateInitResult} from './template-maker'
 import {SlotPositionMap} from './slot-position-map'
@@ -63,20 +63,7 @@ export class Template<A extends any[] = any[]> extends SharedTemplate<TemplateMa
 			return
 		}
 
-		let promises: Promise<void>[] = []
-
-		for (let [part, position] of this.parts) {
-			let partParam = getTemplatePartParameter(param, position)
-			let p = part.beforeDisconnectCallback(partParam)
-
-			if (p) {
-				promises.push(p)
-			}
-		}
-
-		let promiseMay: Promise<void> | void = promises.length > 0
-			? Promise.all(promises) as Promise<any>
-			: undefined
+		let promiseMay = disconnectParts(this.parts, param)
 
 		// When disconnecting, also broadcast it internally to pick up the promises.
 		if (this.connectedState === PartConnectedState.Disconnecting) {
@@ -139,7 +126,7 @@ export class Template<A extends any[] = any[]> extends SharedTemplate<TemplateMa
 	 * Will call disconnect callback before recycling nodes.
 	 */
 	async recycleNodes() {
-		let promise = this.beforeDisconnectCallback(PartCallbackParameterMask.FromOwnStateChange | PartCallbackParameterMask.AsDirectNode)
+		let promise = this.beforeDisconnectCallback(DIRECT_PART_CHANGE)
 
 		// Ensure be able to recycle nodes immediately if possible.
 		if (promise) {
