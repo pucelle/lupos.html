@@ -224,18 +224,31 @@ MIT
 
 Both `:on` and `?:on` are built in. The compiler imports `OnBinding` from `lupos.html` automatically. Import it yourself only when constructing a binding directly.
 
-The compiler groups static event names on each element into one `Events` part. It connects after insertion and releases listeners on disconnection. Component events, including `@@`, use the component emitter. Simulated events use their existing processors.
+The compiler groups static event names on each element into one `Events` part. It connects after insertion and releases listeners on disconnection. Component events, including `@@`, use the component emitter. Touch gestures use `GestureEvents` from `ff-kit`.
 
 ```ts
 return html`
     <button @click=${this.select} @mousedown.prevent=${this.press}>Select</button>
-    <button @click.native.stop=${this.select}>Select locally</button>
+    <button @click.stop=${this.select}>Select locally</button>
 `
 ```
 
-Eligible DOM events bubble to a shared document listener. Use `.native` for non-bubbling synthetic events or when a listener must run before native handlers on ancestors. On a component tag, `@click.native` listens directly on the host element even if the component declares `click`. Use `@@click` for the component emitter. Dynamic `:on` bindings can pass `{delegate: false}` as the third argument or include `'native'` in the fourth argument’s modifier list. Capture and passive modifiers also select native registration.
+Eligible DOM events bubble to a shared document listener. The `.stop` modifier automatically registers a native listener and stops propagation when the filters match. Use `.native` for non-bubbling synthetic events or when a listener must run before native handlers on ancestors. On a component tag, both `@click.stop` and `@click.native` listen directly on the host element even if the component declares `click`. Use `@@click` for the component emitter. Dynamic `:on` bindings can pass `{delegate: false}` as the third argument or include `'native'` in the fourth argument’s modifier list. Capture and passive modifiers also select native registration.
 
 Run `npm run benchmark:events` after building the linked packages to compare both policies in Chromium. The benchmark uses the same compiled 200-button view in both cases. Its native run injects the opt-out in the served binding module. Heap figures estimate retained JavaScript memory per mounted view after forced collection and exclude native DOM memory.
+
+## Touch gestures
+
+Use `@tap.once`, `@double-tap`, `@hold:start`, `@hold:end`, `@slide`, `@slide:translate` and the start, transform and end phases of pinch zoom or pinch transform. Handlers receive the original `TouchEvent` followed by gesture-specific values. Use `:on` or `?:on` for configurable thresholds.
+
+```ts
+return html`
+    <div @tap.once=${this.select}
+        @slide=${(event, direction, start) => this.move(direction, start)}
+        ?:on=${this.enabled, 'hold:start', this.openMenu, {becomeHoldAfterDuration: 350}}
+    />
+`
+```
 
 ## Property bags
 

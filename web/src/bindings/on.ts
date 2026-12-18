@@ -1,24 +1,24 @@
 import {DOMEventOptions, DOMEvents, DOMModifiableEvents, EventType, InferEventHandler, Binding, Part, PartCallbackParameterMask} from 'lupos'
-import {ObjectUtils, SimulatedEvents} from 'ff-kit'
+import {ObjectUtils, GestureEvents} from 'ff-kit'
 
 
-/** Both dom event and simulated events. */
-export type EventTypeMixed = EventType | SimulatedEvents.EventType
+/** Both dom event and gesture events. */
+export type EventTypeMixed = EventType | GestureEvents.EventType
 
-/** Both dom event and simulated handlers. */
+/** Both dom event and gesture handlers. */
 export type EventHandlerMixed<T extends EventTypeMixed = EventTypeMixed> =
-	T extends SimulatedEvents.EventType ? SimulatedEvents.Events[T]
+	T extends GestureEvents.EventType ? GestureEvents.Events[T]
 	: T extends EventType ? InferEventHandler<T>
 	: never
 
-/** Both dom event and simulated event options. */
+/** Both dom event and gesture event options. */
 export type EventOptionsMixed<T extends EventTypeMixed = EventTypeMixed> =
-	T extends SimulatedEvents.EventType ? SimulatedEvents.Options : DOMEventOptions
+	T extends GestureEvents.EventType ? GestureEvents.Options : DOMEventOptions
 
 
 /** Native registration only applies to DOM events. */
-type EventModifierMixed<T extends EventTypeMixed> = T extends SimulatedEvents.EventType
-	? Exclude<DOMModifiableEvents.EventModifierByType<T>, 'native'>
+type EventModifierMixed<T extends EventTypeMixed> = T extends GestureEvents.EventType
+	? 'self' | 'once' | 'prevent' | 'stop'
 	: DOMModifiableEvents.EventModifierByType<T>
 
 
@@ -82,7 +82,7 @@ export class Events implements Part {
 }
 
 
-/** Dynamic event names and listener options, including simulated events. */
+/** Dynamic event names and listener options, including gesture events. */
 export class OnBinding implements Binding, Part {
 
 	/** Bound element. */
@@ -165,7 +165,7 @@ export class OnBinding implements Binding, Part {
 		}
 	}
 
-	/** Simulated events may provide more than one argument. */
+	/** Gesture events may provide more than one argument. */
 	protected handle(...args: any[]) {
 		(this.handler as any)?.call(this.context, ...args)
 	}
@@ -189,8 +189,19 @@ function bind(
 	modifiers?: string[],
 	options?: EventOptionsMixed
 ) {
-	if (SimulatedEvents.hasType(type)) {
-		SimulatedEvents.on(el, type, handler as any, scope, options as SimulatedEvents.Options)
+	if (GestureEvents.hasType(type)) {
+		let settings = options as GestureEvents.Options | undefined
+		if (modifiers?.length) {
+			settings = {
+				...settings,
+				self: settings?.self || modifiers.includes('self'),
+				prevent: settings?.prevent || modifiers.includes('prevent'),
+				stop: settings?.stop || modifiers.includes('stop'),
+			}
+		}
+
+		let listen = modifiers?.includes('once') ? GestureEvents.once : GestureEvents.on
+		listen(el, type, handler as any, scope, settings)
 	}
 	else if (modifiers?.length) {
 		DOMModifiableEvents.on(el, type, modifiers as any, handler as any, scope, options as DOMEventOptions)
@@ -203,8 +214,8 @@ function bind(
 
 /** Remove both wrapped and direct callbacks using their original identity. */
 function unbind(el: Element, type: EventTypeMixed, handler: EventHandlerMixed, scope: any, capture: boolean) {
-	if (SimulatedEvents.hasType(type)) {
-		SimulatedEvents.off(el, type, handler as any, scope)
+	if (GestureEvents.hasType(type)) {
+		GestureEvents.off(el, type, handler as any, scope)
 	}
 	else {
 		DOMEvents.off(el, type, handler as any, scope, capture)

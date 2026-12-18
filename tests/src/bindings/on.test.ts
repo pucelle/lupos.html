@@ -1,6 +1,6 @@
 import {UpdateQueue} from 'lupos'
 import {Component, Events, html, OnBinding} from 'lupos.html'
-import {SimulatedEvents} from 'ff-kit'
+import {GestureEvents} from 'ff-kit'
 import {afterEach, describe, expect, it, vi} from 'vitest'
 import {hydrateCom} from '../hydration/utils'
 
@@ -149,7 +149,7 @@ describe('HTML event parts', () => {
 			/** Only the click and keyboard handlers opt out of delegation. */
 			override render() {
 				return html`<button
-					@click.native.stop=${this.alternate ? this.second : this.first}
+					@click.stop=${this.alternate ? this.second : this.first}
 					@keydown.native=${e => this.log.push(e.key)}
 					@mouseup=${() => this.log.push('up')}
 				/>`
@@ -178,6 +178,56 @@ describe('HTML event parts', () => {
 		button.click()
 		button.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'}))
 		expect(view.log).toHaveLength(4)
+	})
+
+	it('routes stop to the DOM host even when the component declares click', async () => {
+		class Control extends Component<{click: (id: number) => void}> {}
+		class Test extends Component {
+
+			/** Record native clicks separately from emitter payloads. */
+			values: number[] = []
+
+			/** Only the host event participates in DOM propagation. */
+			override render() {
+				return html`<Control @click.stop=${e => this.values.push(e.clientX)}
+					@@click=${id => this.values.push(id)} />`
+			}
+		}
+
+		let view = new Test()
+		view.appendTo(document.body)
+		await UpdateQueue.untilComplete()
+		let host = view.el.firstElementChild as HTMLElement
+		let ancestor = vi.fn()
+		view.el.addEventListener('click', ancestor)
+		host.dispatchEvent(new MouseEvent('click', {bubbles: true, clientX: 42}))
+		expect(ancestor).not.toHaveBeenCalled()
+		expect(view.values).toEqual([42])
+		view.remove()
+	})
+
+	it('switches dynamic stop on and off without retaining the native listener', () => {
+		let parent = document.createElement('div')
+		let button = document.createElement('button')
+		parent.append(button)
+		document.body.append(parent)
+		let ancestor = vi.fn()
+		let handler = vi.fn()
+		let part = new OnBinding(button, {})
+		parent.addEventListener('click', ancestor)
+		part.update('click', handler, {delegate: true}, ['stop'])
+		part.afterConnectCallback(0)
+		button.click()
+		expect(ancestor).not.toHaveBeenCalled()
+		expect(handler).toHaveBeenCalledOnce()
+
+		part.update('click', handler, {delegate: true})
+		button.dispatchEvent(new Event('click'))
+		expect(handler).toHaveBeenCalledOnce()
+		button.click()
+		expect(ancestor).toHaveBeenCalledOnce()
+		expect(handler).toHaveBeenCalledTimes(2)
+		part.beforeDisconnectCallback(0)
 	})
 
 	it('compiles :on with a per-registration opt-out', async () => {
@@ -243,14 +293,63 @@ describe('HTML event parts', () => {
 		com.remove()
 	})
 
-	it('retains simulated events and removes capture registrations exactly once', () => {
+	it('binds static and conditional gestures and resets once after reconnect', async () => {
+		class Test extends Component {
+
+			/** Dynamic registration remains independent of the static tap. */
+			active = true
+			calls: string[] = []
+
+			/** Static and dynamic gesture names both infer all arguments. */
+			override render() {
+				return html`<button
+					@tap.once=${event => this.calls.push(event.type)}
+					?:on=${this.active, 'slide', (event, direction, start) => {
+						this.calls.push(event.type + direction + start.x)
+					}, {minimumSlideDistance: 20}}
+				/>`
+			}
+		}
+
+		let view = new Test()
+		view.appendTo(document.body)
+		await UpdateQueue.untilComplete()
+		let button = view.el.querySelector('button')!
+
+		/** Start and release on the same receiver. */
+		function gesture(distance: number) {
+			for (let type of ['touchstart', 'touchend']) {
+				let event = new Event(type, {bubbles: true})
+				let clientX = type === 'touchstart' ? 0 : distance
+				Object.assign(event, {changedTouches: [{identifier: 1, clientX, clientY: 0}]})
+				button.dispatchEvent(event)
+			}
+		}
+
+		gesture(0)
+		gesture(0)
+		gesture(25)
+		expect(view.calls).toEqual(['touchend', 'touchendright0'])
+		view.active = false
+		await UpdateQueue.untilComplete()
+		gesture(25)
+		expect(view.calls).toHaveLength(2)
+		await view.remove()
+		view.appendTo(document.body)
+		await UpdateQueue.untilComplete()
+		gesture(0)
+		expect(view.calls).toEqual(['touchend', 'touchendright0', 'touchend'])
+		view.remove()
+	})
+
+	it('retains gesture events and removes capture registrations exactly once', () => {
 		let button = document.createElement('button')
 		document.body.append(button)
 		let capture = vi.fn()
 		let tap = vi.fn()
 		let scope = {}
-		let add = vi.spyOn(SimulatedEvents, 'on')
-		let remove = vi.spyOn(SimulatedEvents, 'off')
+		let add = vi.spyOn(GestureEvents, 'on')
+		let remove = vi.spyOn(GestureEvents, 'off')
 		let part = new Events(button, scope, ['click', capture, ['capture'], 'tap', tap])
 		part.afterConnectCallback()
 		part.afterConnectCallback()
