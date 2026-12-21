@@ -3,7 +3,7 @@ import {TemplateStyle} from './style'
 import {addElementComponentMap, deleteElementComponentMap, completeHydration, getComponentByElement, needsHydrateFrom, getComponentHydrationHash} from './from-element'
 import {TemplateSlot, SlotPosition, SlotPositionType, CompiledTemplateResult} from '../template'
 import {ComponentConstructor, RenderResult} from './types'
-import {SlotRange} from '../template/slot-range'
+import {EMPTY_SLOT_PART, SlotRange} from '../template/slot-range'
 import {deleteContextVariables, getContextVariableDeclared, setContextVariable} from './context-variable'
 import {IN_SSR} from '../ssr'
 
@@ -74,6 +74,7 @@ const enum ComponentStateMask {
  * 		- Enqueue Child1 to update.
  * 		- Enqueue Child2 watchers, effectors, computers
  * 		- Enqueue Child2 to update.
+ *  - Projected descendants connect when the receiving template places its slot.
  *  - Parent `onUpdated`
  *  - Parent fires `updated` event
  *  - ----Queue callback
@@ -306,7 +307,17 @@ export class Component<E = any> extends EventFirer<E & ComponentEvents> implemen
 			}
 		}
 
-		let promise = this.$contentSlot.beforeDisconnectCallback(getComponentSlotParameter(param, this.el.localName === 'slot'))
+		// The $contentSlot parts also have the slot part, but it misses the disconnect param.
+		// Otherwise for directly embed content, which have no `<slot>` at parent component,
+		// The rest slot part have no outlet part to disconnect it later.
+		let projected = this.$restSlotRange?.part?.release(param)
+
+		let contentParam = getComponentSlotParameter(param, this.el.localName === 'slot')
+		let promise = this.$contentSlot.beforeDisconnectCallback(contentParam)
+		
+		if (projected) {
+			promise = promise ? Promise.all([promise, projected]).then(() => {}) : projected
+		}
 
 		// When disconnecting, also broadcast it internally to pick up the promises.
 		if (disconnecting) {
@@ -365,6 +376,12 @@ export class Component<E = any> extends EventFirer<E & ComponentEvents> implemen
 			this.$stateMask &= 0x7F
 
 			this.$contentSlot.afterConnectCallback(contentSlotParam)
+
+			// Without an outlet the supplied nodes stay directly inside the host.
+			let range = this.$restSlotRange
+			if (range?.startInnerNode.parentNode === this.el) {
+				range.part?.place(this.el)
+			}
 		}
 
 		this.onUpdated()
@@ -391,7 +408,7 @@ export class Component<E = any> extends EventFirer<E & ComponentEvents> implemen
 		let result: CompiledTemplateResult | CompiledTemplateResult[] | string | null
 
 		try {
-			result = runTracked(this, () => this.render(), () => this.connected) as typeof result
+			result = runTracked(this, () => this.render()) as typeof result
 		}
 		catch (err) {
 			result = null
@@ -408,7 +425,7 @@ export class Component<E = any> extends EventFirer<E & ComponentEvents> implemen
 	}
 
 	/** 
-	 * Defines the results the current component should render.
+	 * Return the component's content without changing its connection.
 	 * Child class should overwrite this method, normally returns html`...` or a string.
 	 * You can choose to not overwrite `render()` to keep it returns `null`,
 	 * when you don't want to render any child nodes.
@@ -556,6 +573,7 @@ export class Component<E = any> extends EventFirer<E & ComponentEvents> implemen
 	 */
 	$transferSlotContents(toCom: Component) {
 		toCom.$restSlotRange = this.$restSlotRange
+		this.$restSlotRange?.moveTo(toCom.el)
 	}
 
 	/** 
@@ -588,17 +606,15 @@ export class Component<E = any> extends EventFirer<E & ComponentEvents> implemen
 	 * Use these nodes to fill `<slot />` element that the component itself render.
 	 * For internal usage only, and be called by compiled codes.
 	 */
-	$applyRestSlotNodes(toSlot: HTMLSlotElement) {
-		if (!this.$restSlotRange) {
-			return
+	$applyRestSlotNodes(toSlot: HTMLSlotElement): Part {
+		let range = this.$restSlotRange
+		if (range?.part) {
+			return range.part.outlet(toSlot)
 		}
 
-		// When hydration, no need to move rest slot nodes.
-		if (this.$restSlotRange.startInnerNode.parentElement === toSlot) {
-			return
-		}
+		range?.moveTo(toSlot)
 
-		toSlot.append(...this.$restSlotRange.walkNodes())
+		return EMPTY_SLOT_PART
 	}
 
 	/** Whether has some real content rendered. */

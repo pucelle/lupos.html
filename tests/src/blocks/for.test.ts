@@ -38,6 +38,28 @@ describe('Test For Block', () => {
 	})
 
 
+	it('skips a queued loop after disconnect even if its slot stays connected', async () => {
+		let {slot, container} = createKeyedFixture()
+		let loop = new lupos.ForBlock<number>(slot)
+		let calls = 0
+		loop.updateRenderFn(item => {
+			calls++
+			return lupos.html`<div>${item}</div>` as unknown as lupos.CompiledTemplateResult
+		})
+		loop.updateData([1])
+		loop.afterConnectCallback(0)
+		loop.beforeDisconnectCallback(0)
+		await UpdateQueue.untilComplete()
+		expect(calls).toBe(0)
+
+		loop.afterConnectCallback(0)
+		await UpdateQueue.untilComplete()
+		expect(calls).toBe(1)
+		expect(container.textContent).toBe('1')
+		loop.beforeDisconnectCallback(0)
+	})
+
+
 	it('For Block with Random Data', async () => {
 		for (let i = 0; i < 10; i++) {
 			let list: number[] = []

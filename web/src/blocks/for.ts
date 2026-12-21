@@ -69,20 +69,16 @@ export class ForBlock<T = any> implements Updatable, Part {
 	}
 
 	update() {
-		if (this.slot.connectedState !== PartConnectedState.Connected) {
+		if (!this.connected || this.slot.connectedState !== PartConnectedState.Connected) {
 			return
 		}
 
 		let rendered
 		try {
-			rendered = this.loop.renderItems(() => this.connected)
+			rendered = this.loop.renderItems()
 		}
 		catch (error) {
 			console.warn(error)
-			return
-		}
-
-		if (!this.connected) {
 			return
 		}
 
