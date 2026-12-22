@@ -21,6 +21,38 @@ describe('Test Component', () => {
 		])
 	})
 
+	it('stops an update loop after 100 renders and recovers in the next cycle', async () => {
+		let component = new lupos.Component()
+		let errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+		let calls = 0
+		let repeat = () => {
+			if (++calls < 102) {
+				component.willUpdate()
+			}
+		}
+
+		try {
+			component.on('updated', repeat)
+			component.appendTo(document.body)
+			await UpdateQueue.untilComplete()
+			expect(calls).toBe(100)
+			expect(errors).toHaveBeenCalledTimes(1)
+			expect(errors.mock.calls[0][0].message).toContain('did not settle')
+
+			component.off('updated', repeat)
+			let updated = vi.fn()
+			component.on('updated', updated)
+			component.willUpdate()
+			await UpdateQueue.untilComplete()
+			expect(updated).toHaveBeenCalledTimes(1)
+			expect(errors).toHaveBeenCalledTimes(1)
+		}
+		finally {
+			component.remove()
+			errors.mockRestore()
+		}
+	})
+
 	it('Component Apis', async () => {
 		class Parent extends lupos.Component {
 

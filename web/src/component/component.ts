@@ -354,6 +354,10 @@ export class Component<E = any> extends EventFirer<E & ComponentEvents> implemen
 			return
 		}
 
+		if (IN_DEV) {
+			UpdateQueue.$checkUpdateLoop(this)
+		}
+
 		this.updateRendering()
 		this.handleUpdated()
 	}
