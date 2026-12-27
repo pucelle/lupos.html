@@ -82,6 +82,9 @@ interface MixedTransition {
 	type: MixedTransitionType
 	transition: PerFrameTransition | WebTransition
 	props: PerFrameTransitionProperties | WebTransitionProperties
+
+	/** Visible value when the same effect changes direction mid-flight. */
+	from?: number | WebTransitionKeyFrame
 }
 
 
@@ -118,6 +121,9 @@ export class Transition {
 	private version = 0
 	private result: TransitionResult | null = null
 	private mixedTransitions: MixedTransition[] = []
+
+	/** Only opposite phases of the same transition can resume an interrupted frame. */
+	private phase?: 'enter' | 'leave'
 
 	/** Whether ready to play transition. */
 	private ready: Promise<void> | null = null
@@ -232,9 +238,24 @@ export class Transition {
 
 	/** Prepare for transition properties, and update mixed transition players. */
 	private async prepareTransitions(phase: 'enter' | 'leave', result: TransitionResult): Promise<boolean> {
+		let reversing = this.phase !== phase && this.result?.getter === result.getter
+		for (let mixed of this.mixedTransitions) {
+			let player = mixed.transition
+			mixed.from = undefined
+
+			if (reversing && player.running) {
+				mixed.from = player instanceof WebTransition
+					? player.$readFrame({...player.startFrame, ...player.endFrame})
+					: player.currentValue
+			}
+		}
+
 		if (this.running) {
 			this.cancel()
 		}
+
+		this.phase = phase
+		this.result = result
 
 		let version = ++this.version
 		let {promise, resolve} = Promise.withResolvers<void>()
@@ -353,28 +374,21 @@ export class Transition {
 
 	/** Play each mixed transition. */
 	private playMixedTransition(mixed: MixedTransition, phase: 'enter' | 'leave'): Promise<boolean> {
-		if (mixed.type === MixedTransitionType.PerFrame) {
-			let perFrame = (mixed.props as PerFrameTransitionProperties).perFrame
-			let transition = mixed.transition as PerFrameTransition
+		let entering = phase === 'enter'
 
-			if (phase === 'enter') {
-				return transition.playBetween(0, 1, perFrame)
-			}
-			else {
-				return transition.playBetween(1, 0, perFrame)
-			}
+		if (mixed.type === MixedTransitionType.PerFrame) {
+			let {perFrame} = mixed.props as PerFrameTransitionProperties
+			let transition = mixed.transition as PerFrameTransition<number>
+			let from = typeof mixed.from === 'number' ? mixed.from : entering ? 0 : 1
+
+			return transition.playBetween(from, entering ? 1 : 0, perFrame)
 		}
 		else {
-			let startFrame = (mixed.props as WebTransitionProperties).startFrame
-			let endFrame = (mixed.props as WebTransitionProperties).endFrame
+			let {startFrame, endFrame} = mixed.props as WebTransitionProperties
 			let transition = mixed.transition as WebTransition
-
-			if (phase === 'enter') {
-				return transition.playBetween(startFrame, endFrame)
-			}
-			else {
-				return transition.playBetween(endFrame, startFrame)
-			}
+			let from = typeof mixed.from === 'object' ? mixed.from : entering ? startFrame : endFrame
+			
+			return transition.playBetween(from, entering ? endFrame : startFrame)
 		}
 	}
 

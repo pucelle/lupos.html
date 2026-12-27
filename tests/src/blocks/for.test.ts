@@ -1,6 +1,6 @@
 import {ForBlockKey, Observed, PartCallbackParameterMask, trackSet, UpdateQueue} from 'lupos'
 import * as lupos from '../../../web/out'
-import {describe, it, expect} from 'vitest'
+import {describe, it, expect, vi} from 'vitest'
 
 
 describe('Test For Block', () => {
@@ -100,6 +100,13 @@ function renderKeyed(items: KeyedItem[], key: ForBlockKey<KeyedItem> = 'id') {
 }
 
 
+/** DOM removal runs through disconnect promises independently of the render queue. */
+async function settleLeave(wait: PromiseWithResolvers<boolean>, finished: boolean) {
+	wait.resolve(finished)
+	await new Promise(resolve => setTimeout(resolve, 0))
+}
+
+
 describe('Test keyed For Block', () => {
 	it('reuses property-keyed nodes for replacement objects and reorders them', async () => {
 		let {container, slot} = createKeyedFixture()
@@ -114,6 +121,94 @@ describe('Test keyed For Block', () => {
 		expect(updated).toEqual([nodes[1], nodes[0]])
 		expect(updated.map(node => node.textContent)).toEqual(['0: second', '1: first'])
 		expect(updated[1].getAttribute('data-state')).toBe('retained')
+	})
+
+	it('restores a leaving row at its new position and ignores obsolete completions', async () => {
+		let {container, slot} = createKeyedFixture()
+		let first = Promise.withResolvers<boolean>()
+		let second = Promise.withResolvers<boolean>()
+		let enter = vi.spyOn(lupos.Transition.prototype, 'enter').mockResolvedValue(true)
+		let leave = vi.spyOn(lupos.Transition.prototype, 'leave')
+			.mockReturnValueOnce(first.promise)
+			.mockReturnValueOnce(second.promise)
+
+		/** Keep a second root in each row to check the entire DOM range moves together. */
+		let render = (items: KeyedItem[]) => lupos.html`<lu:for ${item} of ${items} key="id">
+			<div :transition=${lupos.fade()}>${item.label}</div><span>${item.id}</span>
+		</lu:for>`
+
+		try {
+			let a = {id: 1, label: 'one'}
+			let b = {id: 2, label: 'two'}
+			slot.update(render([a, b]))
+			await UpdateQueue.untilComplete()
+			let [one, id, two, other] = container.children
+
+			slot.update(render([b]))
+			await UpdateQueue.untilComplete()
+			expect(leave).toHaveBeenCalledOnce()
+			expect(container.contains(one)).toBe(true)
+
+			slot.update(render([b, {id: 1, label: 'again'}]))
+			await UpdateQueue.untilComplete()
+			expect([...container.children]).toEqual([two, other, one, id])
+			expect(container.children[2]).toBe(one)
+			expect(one.textContent).toBe('again')
+			expect(enter).toHaveBeenCalledTimes(3)
+
+			slot.update(render([b]))
+			await UpdateQueue.untilComplete()
+			await settleLeave(first, false)
+			expect(container.contains(one)).toBe(true)
+			expect(leave).toHaveBeenCalledTimes(2)
+
+			await settleLeave(second, true)
+			expect([...container.children]).toEqual([two, other])
+
+			slot.update(render([a, b]))
+			await UpdateQueue.untilComplete()
+			expect(container.firstElementChild).not.toBe(one)
+		}
+		finally {
+			first.resolve(false)
+			second.resolve(false)
+			enter.mockRestore()
+			leave.mockRestore()
+		}
+	})
+
+	it('leaves an incompatible template pending when its key returns', async () => {
+		let {container, slot} = createKeyedFixture()
+		let wait = Promise.withResolvers<boolean>()
+		let leave = vi.spyOn(lupos.Transition.prototype, 'leave').mockReturnValue(wait.promise)
+
+		/** Select a different template maker for the same key. */
+		let render = (items: KeyedItem[]) => lupos.html`<lu:for ${items} key="id">${item =>
+			item.label === 'old'
+				? lupos.html`<div :transition.leave=${lupos.fade()}>old</div>`
+				: lupos.html`<span>new</span>`
+		}</lu:for>`
+
+		try {
+			slot.update(render([{id: 1, label: 'old'}]))
+			await UpdateQueue.untilComplete()
+			let old = container.querySelector('div')
+			slot.update(render([]))
+			await UpdateQueue.untilComplete()
+			slot.update(render([{id: 1, label: 'new'}]))
+			await UpdateQueue.untilComplete()
+			expect(container.contains(old)).toBe(true)
+			let current = container.querySelector('span')
+			expect(current?.textContent).toBe('new')
+
+			await settleLeave(wait, true)
+			expect(container.contains(old)).toBe(false)
+			expect(container.firstElementChild).toBe(current)
+		}
+		finally {
+			wait.resolve(false)
+			leave.mockRestore()
+		}
 	})
 
 	it('inserts and removes keys without reusing a different item', async () => {

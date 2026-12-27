@@ -120,21 +120,27 @@ export class WebTransition extends EventFirer<WebTransitionEvents> {
 		return this
 	}
 
+	/** @internal Capture the animated CSS values before a reversal cancels the player. */
+	$readFrame(properties: WebTransitionKeyFrame) {
+		let frame: Record<string, string> = {}
+		let style = getComputedStyle(this.el)
+
+		for (let property of Object.keys(properties)) {
+			let value = (style as any)[property] || DEFAULT_NOT_NUMERIC_STYLE_PROPERTIES[property] || '0'
+			frame[property] = value
+		}
+		
+		return frame as WebTransitionKeyFrame
+	}
+
 	/**
 	 * Play from specified start frame to current state.
 	 * Returns a promise which will be resolved after transition end.
 	 * After transition ended, go back to initial state.
 	 */
 	playFrom(startFrame: WebTransitionKeyFrame): Promise<boolean> {
-		let endFrame: WebTransitionKeyFrame = {}
-		let style = getComputedStyle(this.el)
-
-		for (let property of Object.keys(startFrame)) {
-			(endFrame as any)[property] = (style as any)[property] || DEFAULT_NOT_NUMERIC_STYLE_PROPERTIES[property] || '0'
-		}
-
 		this.startFrame = startFrame
-		this.endFrame = endFrame
+		this.endFrame = this.$readFrame(startFrame)
 
 		return this.startPlaying()
 	}
@@ -149,18 +155,7 @@ export class WebTransition extends EventFirer<WebTransitionEvents> {
 	 * If haven't set start frame, use current state as start frame.
 	 */
 	async playTo(endFrame: WebTransitionKeyFrame, applyFinalState: boolean = false): Promise<boolean> {
-		let startFrame = this.startFrame
-
-		if (!startFrame) {
-			startFrame = {}
-
-			let style = getComputedStyle(this.el)
-
-			for (let property of Object.keys(endFrame)) {
-				(startFrame as any)[property] = (style as any)[property] || DEFAULT_NOT_NUMERIC_STYLE_PROPERTIES[property] || '0'
-			}
-		}
-
+		let startFrame = this.startFrame ?? this.$readFrame(endFrame)
 		return this.playBetween(startFrame, endFrame, applyFinalState)
 	}
 

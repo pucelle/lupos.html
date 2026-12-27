@@ -49,6 +49,68 @@ describe('Test :transition', () => {
 	}
 
 
+	it('resumes an interrupted per-frame leave from its visible value', async () => {
+		let div = document.createElement('div')
+		let transition = new lupos.Transition(div)
+		let sample = Promise.withResolvers<number>()
+		let fade = lupos.Transition.define(() => ({
+			duration: 1000,
+			easing: 'linear' as const,
+			perFrame: (value: number) => {
+				if (value < 0.9) {
+					sample.resolve(value)
+				}
+				div.style.opacity = String(value)
+			},
+		}))
+
+		let leaving = transition.leave(fade())
+		let current = await sample.promise
+		expect(current).toBeGreaterThan(0)
+		let entering = transition.enter(fade())
+		expect(await leaving).toBe(false)
+		await vi.waitFor(() => expect(Number(div.style.opacity)).toBeGreaterThan(current))
+		await transition.finish()
+		expect(await entering).toBe(true)
+		expect(div.style.opacity).toBe('1')
+	})
+
+	it('captures computed CSS before cancelling a web animation on reversal', async () => {
+		let div = document.createElement('div')
+		let transition = new lupos.Transition(div)
+		let started = Promise.withResolvers<void>()
+		let animation = {
+			playState: 'running',
+			timeline: document.timeline,
+			cancel: () => div.style.removeProperty('opacity'),
+			onfinish: () => {},
+		}
+
+		// Happy DOM has no animation timeline. Supply the current style until cancellation.
+		let animate = vi.fn((_frames: Keyframe[] | PropertyIndexedKeyframes | null) => {
+			started.resolve()
+			return animation as unknown as Animation
+		})
+		div.animate = animate
+
+		document.body.append(div)
+		try {
+			let leaving = transition.leave(lupos.fade())
+			await started.promise
+			div.style.opacity = '0.65'
+			started = Promise.withResolvers<void>()
+			let entering = transition.enter(lupos.fade())
+			await started.promise
+			expect(await leaving).toBe(false)
+			expect(animate.mock.calls[1][0]).toEqual([{opacity: '0.65'}, {opacity: '1'}])
+			animation.onfinish()
+			expect(await entering).toBe(true)
+		}
+		finally {
+			div.remove()
+		}
+	})
+
 	it(':transition=${...}', async () => {
 		class Com extends lupos.Component {
 

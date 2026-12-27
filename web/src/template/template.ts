@@ -23,6 +23,9 @@ export class Template<A extends any[] = any[]> extends SharedTemplate<TemplateMa
 	 */
 	protected connectedState: PartConnectedState = PartConnectedState.Disconnected
 
+	/** Avoid repetitive disconnected state setting. */
+	private pendingDisconnect?: Promise<void>
+
 	readonly el: HTMLTemplateElement
 	readonly startInnerPosition: SlotPosition<SlotStartInnerPositionType>
 	readonly update: (values: A) => void
@@ -47,6 +50,8 @@ export class Template<A extends any[] = any[]> extends SharedTemplate<TemplateMa
 		if (this.connectedState === PartConnectedState.Connected) {
 			return
 		}
+
+		this.pendingDisconnect = undefined
 
 		for (let [part, position] of this.parts) {
 			let partParam = getTemplatePartParameter(param, position)
@@ -73,9 +78,11 @@ export class Template<A extends any[] = any[]> extends SharedTemplate<TemplateMa
 		// Wait for disconnecting.
 		else if (promiseMay) {
 			this.connectedState = PartConnectedState.Disconnecting
+			this.pendingDisconnect = promiseMay
 
 			return promiseMay.then(() => {
-				if (this.connectedState === PartConnectedState.Disconnecting) {
+				if (this.pendingDisconnect === promiseMay) {
+					this.pendingDisconnect = undefined
 					this.connectedState = PartConnectedState.Disconnected
 				}
 			})
@@ -133,7 +140,11 @@ export class Template<A extends any[] = any[]> extends SharedTemplate<TemplateMa
 			await promise
 		}
 
-		// Note here postpone recycling nodes for at least a micro task tick.
+		this.$recycleDisconnectedNodes()
+	}
+
+	/** @internal Detach the range once its owner has confirmed the leave is still current. */
+	$recycleDisconnectedNodes() {
 		let position = PositionMap.getPosition(this)!
 		let firstNode = this.getFirstNode()
 

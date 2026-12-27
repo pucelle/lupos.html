@@ -1,4 +1,4 @@
-import {EditType, ForBlock as SharedForBlock, ForBlockKey, ForBlockRenderFn, untrack, Updatable, UpdateQueue, getIncrementalId, Part, PartCallbackParameterMask, PartConnectedState} from 'lupos'
+import {DIRECT_PART_CHANGE, EditType, ForBlock as SharedForBlock, ForBlockKey, ForBlockRenderFn, untrack, Updatable, UpdateQueue, getIncrementalId, Part, PartCallbackParameterMask, PartConnectedState} from 'lupos'
 import {CompiledTemplateResult, HydrateNodesSplitter, Template, TemplateSlot} from '../template'
 
 
@@ -22,7 +22,7 @@ export class ForBlock<T = any> implements Updatable, Part {
 	private templates: Template[] = []
 
 	/** The HTML part remains the only queue and dependency owner. */
-	private loop = new SharedForBlock<T, CompiledTemplateResult>(this, this, 'template')
+	private loop = new SharedForBlock<T, CompiledTemplateResult, Template>(this, this, 'template')
 
 	constructor(slot: TemplateSlot) {
 		this.slot = slot
@@ -100,8 +100,8 @@ export class ForBlock<T = any> implements Updatable, Part {
 					old.update(result.values)
 				}
 				else {
-					oldTs[i] = this.createTemplate(result, old)
-					this.removeTemplate(old)
+					oldTs[i] = this.placeTemplate(keys[i], result, old)
+					this.releaseTemplate(i, old)
 				}
 			}
 			this.loop.commit(keys)
@@ -111,38 +111,33 @@ export class ForBlock<T = any> implements Updatable, Part {
 
 		this.templates = []
 
-		for (let record of editRecord) {
-			let {type, insertIndex, fromIndex, toIndex} = record
-			let nextOldT = this.getItemAtIndex(oldTs, insertIndex)
-			let fromT = this.getItemAtIndex(oldTs, fromIndex)
-			let result = toIndex >= 0 ? newResults[toIndex] : null
+		for (let {type, insertIndex, fromIndex, toIndex} of editRecord) {
+			let old = oldTs[fromIndex]
 
-			if (type === EditType.Leave || type === EditType.LeaveModify) {
-				if (fromT!.canUpdateBy(result!)) {
-					fromT!.update(result!.values)
-					this.templates.push(fromT!)
+			if (type === EditType.Delete) {
+				this.releaseTemplate(fromIndex, old)
+				continue
+			}
+
+			let result = newResults[toIndex]
+			let stable = type === EditType.Leave || type === EditType.LeaveModify
+			let before = stable ? old : oldTs[insertIndex]
+
+			if (old?.canUpdateBy(result)) {
+				if (stable) {
+					old.update(result.values)
 				}
 				else {
-					this.templates.push(this.createTemplate(result!, fromT))
-					this.removeTemplate(fromT!)
+					old.moveNodesBefore(before?.startInnerPosition ?? this.slot.endOuterPosition)
+					this.updateTemplate(old, result)
 				}
+				this.templates.push(old)
 			}
-			else if (type === EditType.Move || type === EditType.MoveModify) {
-				if (fromT!.canUpdateBy(result!)) {
-					this.moveTemplate(fromT!, nextOldT)
-					this.updateTemplate(fromT!, result!)
-					this.templates.push(fromT!)
+			else {
+				this.templates.push(this.placeTemplate(keys[toIndex], result, before))
+				if (old) {
+					this.releaseTemplate(fromIndex, old)
 				}
-				else {
-					this.removeTemplate(fromT!)
-					this.templates.push(this.createTemplate(result!, nextOldT!))
-				}
-			}
-			else if (type === EditType.Insert) {
-				this.templates.push(this.createTemplate(result!, nextOldT!))
-			}
-			else if (type === EditType.Delete) {
-				this.removeTemplate(fromT!)
 			}
 		}
 
@@ -171,7 +166,7 @@ export class ForBlock<T = any> implements Updatable, Part {
 			newT.update(result.values)
 
 			if (this.slot.connectedState === PartConnectedState.Connected) {
-				newT.afterConnectCallback(PartCallbackParameterMask.FromOwnStateChange | PartCallbackParameterMask.AsDirectNode)
+				newT.afterConnectCallback(DIRECT_PART_CHANGE)
 			}
 			
 			this.templates.push(newT)
@@ -183,43 +178,40 @@ export class ForBlock<T = any> implements Updatable, Part {
 		this.hydrateNodes = undefined
 	}
 
-	private getItemAtIndex<T>(items: T[], index: number): T | null {
-		if (index < items.length && index >= 0) {
-			return items[index]
+	/** A returning row is still in the DOM. Move it to its new boundary before reconnecting. */
+	private placeTemplate(key: unknown, result: CompiledTemplateResult, before?: Template) {
+		let position = before?.startInnerPosition ?? this.slot.endOuterPosition
+		let template = this.loop.takeLeaving(key, row => row.canUpdateBy(result))
+		
+		if (template) {
+			template.moveNodesBefore(position)
 		}
 		else {
-			return null
+			template = result.maker.make(result.context)
+			template.insertNodesBefore(position)
 		}
-	}
 
-	private createTemplate(result: CompiledTemplateResult, nextOldT: Template | null) {
-		let t = result.maker.make(result.context)
-
-		this.insertTemplate(t, nextOldT)
-		this.updateTemplate(t, result)
-
-		return t
+		this.updateTemplate(template, result)
+		return template
 	}
 
 	/** A moved row may have been disconnected while changing position. */
 	private updateTemplate(t: Template, result: CompiledTemplateResult) {
 		t.update(result.values)
 		if (this.slot.connectedState === PartConnectedState.Connected) {
-			t.afterConnectCallback(PartCallbackParameterMask.FromOwnStateChange | PartCallbackParameterMask.AsDirectNode)
+			t.afterConnectCallback(DIRECT_PART_CHANGE)
 		}
 	}
 
-	private removeTemplate(t: Template) {
-		t.recycleNodes()
+	/** Only recycle the DOM range if the row stays absent throughout its leave. */
+	private releaseTemplate(index: number, template: Template) {
+		let pending = template.beforeDisconnectCallback(DIRECT_PART_CHANGE)
+		this.loop.releaseRow(index, template, pending, recycleRow)
 	}
+}
 
-	private moveTemplate(t: Template, nextOldT: Template | null) {
-		let position = nextOldT?.startInnerPosition ?? this.slot.endOuterPosition
-		t.moveNodesBefore(position)
-	}
 
-	private insertTemplate(t: Template, nextOldT: Template | null) {
-		let position = nextOldT?.startInnerPosition ?? this.slot.endOuterPosition
-		t.insertNodesBefore(position)
-	}
+/** The shared loop has already waited for all disconnect callbacks. */
+function recycleRow(template: Template) {
+	template.$recycleDisconnectedNodes()
 }
