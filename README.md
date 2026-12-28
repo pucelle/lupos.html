@@ -277,4 +277,4 @@ class SearchBox extends Component {
 
 On a component tag such as `<Badge :props=${this.badge} />`, use `Props<Badge>`. Explicit `.property` and `..property` inputs take priority in either order. Use one bag per tag. Changes to observed keys update the target even when the bag keeps its identity.
 
-Removing a key restores the value it had before the bag first set it. Passing `null` or `undefined` restores all owned properties. A false `?:props` guard also restores them and skips evaluation of the bag.
+Only supplied keys are assigned. Removing a key or passing `null` or `undefined` leaves the current values unchanged. A false `?:props` guard skips evaluation of the bag. To reset a property, supply its desired value explicitly.

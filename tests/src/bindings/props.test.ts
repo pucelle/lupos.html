@@ -4,7 +4,7 @@ import {afterEach, describe, expect, it} from 'vitest'
 import {hydrateCom} from '../hydration/utils'
 
 
-/** A component with default values that must survive removal of a property bag. */
+/** A component with both explicit and bag-supplied inputs. */
 class Badge extends Component {
 
 	/** Caption supplied by the parent. */
@@ -45,7 +45,7 @@ afterEach(() => {
 
 
 describe('HTML :props', () => {
-	it('tracks native key changes and restores removed keys and null bags', async () => {
+	it('tracks native key changes and leaves omitted keys and null bags untouched', async () => {
 		let view = new Form()
 		view.appendTo(document.body)
 		await UpdateQueue.untilComplete()
@@ -59,13 +59,13 @@ describe('HTML :props', () => {
 		view.input!.readOnly = true
 		await UpdateQueue.untilComplete()
 		expect(input.title).toBe('two')
-		expect(input.disabled).toBe(false)
+		expect(input.disabled).toBe(true)
 		expect(input.readOnly).toBe(true)
 
 		view.input = null
 		await UpdateQueue.untilComplete()
-		expect(input.title).toBe('')
-		expect(input.readOnly).toBe(false)
+		expect(input.title).toBe('two')
+		expect(input.readOnly).toBe(true)
 		expect(input.value).toBe('explicit')
 		view.remove()
 	})
@@ -92,11 +92,11 @@ describe('HTML :props', () => {
 
 		delete view.bag.label
 		await UpdateQueue.untilComplete()
-		expect(labels()).toEqual(['original/7', 'original/8'])
+		expect(labels()).toEqual(['two/7', 'two/8'])
 		view.remove()
 	})
 
-	it('evaluates a guarded bag lazily and captures the current value when re-enabled', async () => {
+	it('disabling a guarded bag clears its ref and preserves the last writes', async () => {
 		class Guard extends Component {
 			data: {input: Props<HTMLInputElement>} | null = null
 			binding: PropsBinding<HTMLInputElement> | null = null
@@ -113,13 +113,13 @@ describe('HTML :props', () => {
 		expect(view.binding).toBeNull()
 		for (let title of ['one', 'two']) {
 			input.title = title
-			view.data = {input: {title: 'active'}}
+			view.data = {input: {title: title + ' active'}}
 			await UpdateQueue.untilComplete()
-			expect(input.title).toBe('active')
+			expect(input.title).toBe(title + ' active')
 			expect(view.binding).toBeTruthy()
 			view.data = null
 			await UpdateQueue.untilComplete()
-			expect(input.title).toBe(title)
+			expect(input.title).toBe(title + ' active')
 			expect(view.binding).toBeNull()
 		}
 		view.remove()
