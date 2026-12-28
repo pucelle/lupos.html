@@ -82,7 +82,7 @@ export class Template<A extends any[] = any[]> extends SharedTemplate<TemplateMa
 		this.$recycleDisconnectedNodes()
 	}
 
-	/** @internal Detach the range once its owner has confirmed the leave is still current. */
+	/** @internal Detach the range nodes and template position. */
 	$recycleDisconnectedNodes() {
 		let position = PositionMap.getPosition(this)!
 		let firstNode = this.getFirstNode()
