@@ -106,11 +106,15 @@ export class Template<A extends any[] = any[]> extends SharedTemplate<TemplateMa
 
 		let firstNode = this.getFirstNode()
 		if (firstNode) {
-			position.insertNodesBefore(...oldPosition.walkNodesFrom(firstNode))
+			if (firstNode.nextSibling === oldPosition.getStartNode()) {
+				position.moveNodeBefore(firstNode)
+			}
+			else {
+				position.insertNodesBefore(...oldPosition.walkNodesFrom(firstNode))
+			}
 		}
 
-		PositionMap.deletePosition(this, oldPosition)
-		PositionMap.addPosition(this, position)
+		PositionMap.movePosition(this, oldPosition, position)
 	}
 }
 

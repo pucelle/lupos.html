@@ -13,6 +13,36 @@ describe('Test SlotPositionMap', () => {
 		return new lupos.Template({el: document.createElement('template'), position: createFakePosition()}, null, null)
 	}
 
+	it('keeps both neighbours linked when moving to the front, middle and end', () => {
+		let map = new SlotPositionMap()
+		let a = createFakeTemplate()
+		let b = createFakeTemplate()
+		let c = createFakeTemplate()
+		let end = createFakePosition()
+		map.addPosition(a, end)
+		map.addPosition(b, end)
+		map.addPosition(c, end)
+
+		map.movePosition(c, end, a.startInnerPosition)
+		expect(map.getPosition(c)).toBe(a.startInnerPosition)
+		expect(map.getPosition(b)).toBe(end)
+
+		map.movePosition(c, a.startInnerPosition, b.startInnerPosition)
+		expect(map.getPosition(a)).toBe(c.startInnerPosition)
+		expect(map.getPosition(c)).toBe(b.startInnerPosition)
+
+		map.movePosition(c, b.startInnerPosition, end)
+		expect(map.getPosition(a)).toBe(b.startInnerPosition)
+		expect(map.getPosition(b)).toBe(c.startInnerPosition)
+		expect(map.getPosition(c)).toBe(end)
+
+		map.deletePosition(a, b.startInnerPosition)
+		map.deletePosition(c, end)
+		expect(map.getPosition(a)).toBeUndefined()
+		expect(map.getPosition(b)).toBe(end)
+		expect(map.getPosition(c)).toBeUndefined()
+	})
+
 	it('SlotPositionMap', async () => {
 		let m = new SlotPositionMap()
 

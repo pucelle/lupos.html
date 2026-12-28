@@ -36,10 +36,7 @@ export class SlotPosition<T = SlotPositionType> {
 		this.marker = target
 	}
 	
-	/** 
-	 * Get first node of the all the contents that inside of current slot.
-	 * Available only when current position represents a start inner position.
-	 */
+	/** The node immediately after this boundary, or null at the end of the parent. */
 	getStartNode(): ChildNode | null {
 		if (this.type === SlotPositionType.Before) {
 			return (this.marker as ChildNode)
@@ -61,17 +58,23 @@ export class SlotPosition<T = SlotPositionType> {
 		}
 	}
 
-	/** Walk nodes from specified node, and until before of current position. */
-	*walkNodesFrom(from: ChildNode): Iterable<ChildNode> {
-		let untilBeforeNode: ChildNode | null
-		let node: ChildNode | null = from
+	/** Preserve focus and custom element state when reordering a single sibling. */
+	moveNodeBefore(node: ChildNode) {
+		let before = this.getStartNode()
+		let parent = before ? before.parentNode : this.marker as Element
 
-		if (this.type === SlotPositionType.Before) {
-			untilBeforeNode = this.marker as ChildNode
+		if (typeof parent?.moveBefore === 'function' && node.parentNode === parent) {
+			parent.moveBefore(node, before)
 		}
 		else {
-			untilBeforeNode = null
+			this.insertNodesBefore(node)
 		}
+	}
+
+	/** Walk nodes from specified node, and until before of current position. */
+	*walkNodesFrom(from: ChildNode): Iterable<ChildNode> {
+		let untilBeforeNode = this.getStartNode()
+		let node: ChildNode | null = from
 
 		do {
 			yield node

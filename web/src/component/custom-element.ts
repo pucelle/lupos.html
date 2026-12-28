@@ -56,7 +56,10 @@ function defineCallbacks(name: string) {
 			connectCustomElement(this)
 		}
 
-		// Note moving or removing element from its parent will dispatch disconnected callback each time.
+		/** Ensure native moves without disconnecting and reconnecting the component. */
+		connectedMoveCallback() {}
+
+		/** Ordinary removal and reinsertion still disconnect the component. */
 		disconnectedCallback() {
 			onCustomElementDisconnected(this)
 		}

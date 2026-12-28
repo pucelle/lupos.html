@@ -38,6 +38,32 @@ describe('Test For Block', () => {
 	})
 
 
+	it('updates a recycled row in place without moving or reconnecting it', async () => {
+		let {container, slot} = createKeyedFixture()
+		slot.update(render([1, 2, 3]))
+		await UpdateQueue.untilComplete()
+
+		let middle = container.children[1]
+		let move = vi.spyOn(lupos.Template.prototype, 'moveNodesBefore')
+		let connect = vi.spyOn(lupos.Template.prototype, 'afterConnectCallback')
+		let disconnect = vi.spyOn(lupos.Template.prototype, 'beforeDisconnectCallback')
+		try {
+			slot.update(render([1, 4, 3]))
+			await UpdateQueue.untilComplete()
+			expect(container.children[1]).toBe(middle)
+			expect(middle.textContent).toBe('4')
+			expect(move).not.toHaveBeenCalled()
+			expect(connect).not.toHaveBeenCalled()
+			expect(disconnect).not.toHaveBeenCalled()
+		}
+		finally {
+			move.mockRestore()
+			connect.mockRestore()
+			disconnect.mockRestore()
+			slot.beforeDisconnectCallback(0)
+		}
+	})
+
 	it('skips a queued loop after disconnect even if its slot stays connected', async () => {
 		let {slot, container} = createKeyedFixture()
 		let loop = new lupos.ForBlock<number>(slot)
@@ -121,6 +147,33 @@ describe('Test keyed For Block', () => {
 		expect(updated).toEqual([nodes[1], nodes[0]])
 		expect(updated.map(node => node.textContent)).toEqual(['0: second', '1: first'])
 		expect(updated[1].getAttribute('data-state')).toBe('retained')
+	})
+
+	it('moves a single node between a sibling and the end of its container without walking a range', async () => {
+		let {container, slot} = createKeyedFixture()
+		let loop = new lupos.ForBlock<number>(slot)
+		loop.updateKey(item => item)
+		loop.updateRenderFn(item => lupos.html`<div>${item}</div>` as unknown as lupos.CompiledTemplateResult)
+		loop.updateData([1, 2, 3])
+		loop.afterConnectCallback(0)
+		await UpdateQueue.untilComplete()
+
+		let first = container.firstChild
+		let walk = vi.spyOn(lupos.SlotPosition.prototype, 'walkNodesFrom')
+		try {
+			loop.updateData([2, 3, 1])
+			await UpdateQueue.untilComplete()
+			expect(container.lastChild).toBe(first)
+			loop.updateData([1, 2, 3])
+			await UpdateQueue.untilComplete()
+			expect(container.firstChild).toBe(first)
+			expect(container.textContent).toBe('123')
+			expect(walk).not.toHaveBeenCalled()
+		}
+		finally {
+			walk.mockRestore()
+			loop.beforeDisconnectCallback(0)
+		}
 	})
 
 	it('restores a leaving row at its new position and ignores obsolete completions', async () => {
