@@ -49,6 +49,40 @@ describe('Test :ref', () => {
 		expect(c.ref).toBeInstanceOf(HTMLElement)
 	})
 
+	it('retains a ref across parent removal and releases it when the template changes', async () => {
+		let values: (Element | null)[] = []
+
+		class Parent extends lupos.Component {
+			show = true
+
+			/** Record each publication, including releases. */
+			record(el: Element | null) {
+				values.push(el)
+			}
+
+			protected render() {
+				return this.show ? lupos.html`<div :ref=${this.record} />` : null
+			}
+		}
+
+		let parent = new Parent()
+		parent.appendTo(document.body)
+		await UpdateQueue.untilComplete()
+		let el = parent.el.firstElementChild
+		expect(el).toBeInstanceOf(HTMLElement)
+
+		parent.remove()
+		expect(values).toEqual([el])
+		parent.appendTo(document.body)
+		await UpdateQueue.untilComplete()
+		expect(values).toEqual([el])
+
+		parent.show = false
+		await UpdateQueue.untilComplete()
+		expect(values).toEqual([el, null])
+		parent.remove()
+	})
+
 	it('restores a cached component ref after switching away and back', async () => {
 		class Parent extends lupos.Component {
 			ref: Child | null = null

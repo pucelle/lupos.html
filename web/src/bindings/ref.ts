@@ -52,13 +52,7 @@ export class RefBinding extends RefBindingBase<Component | Element | Binding> im
 		else if (this.refType === RefType.Component && !this.refValue) {
 			this.setRefValue(Component.from(this.el) ?? null)
 		}
+		
 		super.afterConnectCallback(param)
-	}
-
-	/** An ancestor leaving the document does not change HTML template ownership. */
-	override beforeDisconnectCallback(param: PartCallbackParameterMask | 0) {
-		if (param & PartCallbackParameterMask.FromOwnStateChange) {
-			super.beforeDisconnectCallback(param)
-		}
 	}
 }
