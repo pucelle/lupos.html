@@ -1,4 +1,4 @@
-import {disconnectParts, getTemplatePartParameter, Part, PartCallbackParameterMask, PartPositionType} from 'lupos'
+import {FlatTemplateParts, Part, PartCallbackParameterMask, Template} from 'lupos'
 
 
 /** n empty slot with no lifecycle parts still participates in the compiled template. */
@@ -67,7 +67,7 @@ export class RestSlotPart implements Part {
 	private readonly range: SlotRange
 
 	/** Child parts which belongs to the parent components. */
-	private readonly parts: [Part, PartPositionType][]
+	private readonly parts: FlatTemplateParts
 
 	/** Connect parameter for inner parts. */
 	private sourceParam: PartCallbackParameterMask | 0 | null = null
@@ -75,7 +75,7 @@ export class RestSlotPart implements Part {
 	/** The active outlet, or the host for components with direct children. */
 	private parent: HTMLElement | null = null
 
-	constructor(range: SlotRange, parts: [Part, PartPositionType][]) {
+	constructor(range: SlotRange, parts: FlatTemplateParts) {
 		this.range = range
 		this.parts = parts
 		range.part = this
@@ -121,9 +121,7 @@ export class RestSlotPart implements Part {
 
 	/** Connect all the inner parts. */
 	private connect(param: PartCallbackParameterMask | 0) {
-		for (let [part, position] of this.parts) {
-			part.afterConnectCallback(getTemplatePartParameter(param, position))
-		}
+		Template.connectParts(this.parts, param)
 	}
 
 	/** When template updated and will be replaced. */
@@ -132,7 +130,7 @@ export class RestSlotPart implements Part {
 			this.parent = null
 
 			if (this.sourceParam !== null) {
-				return disconnectParts(this.parts, param)
+				return Template.disconnectParts(this.parts, param)
 			}
 		}
 	}
@@ -141,7 +139,7 @@ export class RestSlotPart implements Part {
 		this.sourceParam = null
 
 		if (this.parent) {
-			return disconnectParts(this.parts, param)
+			return Template.disconnectParts(this.parts, param)
 		}
 	}
 }

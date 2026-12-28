@@ -1,7 +1,7 @@
 import type {TemplateMaker as SharedMaker} from 'lupos'
 import {SlotPosition, SlotStartInnerPositionType} from './slot-position'
 import {Template} from './template'
-import {Part, PartPositionType} from 'lupos'
+import {FlatTemplateParts, Part, PartPositionType} from 'lupos'
 
 
 /** Compiler compile a html`<div>...` to a `TemplateMaker(TemplateInitFn)`. */
@@ -26,7 +26,7 @@ export interface TemplateInitResult {
 	 * List of all the parts inside.
 	 * If no parts inside, ignores this property.
 	 */
-	parts?: [Part, PartPositionType][]
+	parts?: FlatTemplateParts<[Part, PartPositionType]>
 }
 
 

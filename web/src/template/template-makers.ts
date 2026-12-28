@@ -77,8 +77,8 @@ export function makeTemplateByComponent(com: Component, events?: Part): Template
 		el,
 		position,
 		parts: events
-			? [[events, PartPositionType.DirectChildNode], [com, PartPositionType.DirectChildNode]]
-			: [[com, PartPositionType.DirectChildNode]],
+			? [events, PartPositionType.DirectChildNode, com, PartPositionType.DirectChildNode]
+			: [com, PartPositionType.DirectChildNode],
 	}, null, null)
 }
 
