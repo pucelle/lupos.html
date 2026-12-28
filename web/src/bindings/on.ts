@@ -1,4 +1,4 @@
-import {DOMEventOptions, DOMEvents, DOMModifiableEvents, EventType, InferEventHandler, Binding, Part, PartCallbackParameterMask} from 'lupos'
+import {DOMEventOptions, DOMEvents, DOMModifiableEvents, EventModifiers, EventType, InferEventHandler, Binding, Disposable, Part, PartCallbackParameterMask} from 'lupos'
 import {ObjectUtils, GestureEvents} from 'ff-kit'
 
 
@@ -23,23 +23,21 @@ type EventModifierMixed<T extends EventTypeMixed> = T extends GestureEvents.Even
 
 
 /** Compiler entries alternate event name and handler, followed by optional modifiers. */
-type EventEntry = EventTypeMixed | EventHandlerMixed | string[]
+type EventEntry = EventTypeMixed | EventHandlerMixed | EventModifiers.Names
 
 
-/** One lifecycle part for all statically named events on an element. */
+/** Static DOM and gesture listeners live as long as their element. */
 export class Events implements Part {
 
 	/** Target shared by the compiled entries. */
 	private el: Element
 
-	/** Real template receiver, shared by the direct method registrations. */
+	/** Receiver and compiler entries are only needed at the first connection. */
 	private context: any
+	private entries?: EventEntry[]
 
-	/** Flat event list avoids per-handler objects on ordinary elements. */
-	private entries: EventEntry[]
-
-	/** Repeated lifecycle callbacks must not install duplicate listeners. */
-	private connected = false
+	/** Only gesture targets have pending recognition to cancel. */
+	private hasGestures = false
 
 	constructor(el: Element, context: any, entries: EventEntry[]) {
 		this.el = el
@@ -47,43 +45,38 @@ export class Events implements Part {
 		this.entries = entries
 	}
 
-	/** Register after insertion so the runtime can choose the owner document. */
+	/** Install in source order once, preserving consumed listeners across moves. */
 	afterConnectCallback() {
-		this.setConnected(true)
-	}
-
-	/** Release listeners before removal or caching. */
-	beforeDisconnectCallback() {
-		this.setConnected(false)
-	}
-
-	/** Traverse the exact same entries on connection and disconnection. */
-	private setConnected(connected: boolean) {
-		if (this.connected === connected) {
+		let entries = this.entries
+		if (!entries) {
+			DOMEvents.refreshDelegation(this.el)
 			return
 		}
-
-		this.connected = connected
-		let entries = this.entries
 
 		for (let i = 0; i < entries.length;) {
 			let type = entries[i++] as EventTypeMixed
 			let handler = entries[i++] as EventHandlerMixed
-			let modifiers = Array.isArray(entries[i]) ? entries[i++] as string[] : undefined
+			let modifiers = Array.isArray(entries[i]) ? entries[i++] as EventModifiers.Names : undefined
+			if (bind(this.el, type, handler, this.context, modifiers)) {
+				this.hasGestures = true
+			}
+		}
 
-			if (connected) {
-				bind(this.el, type, handler, this.context, modifiers)
-			}
-			else {
-				unbind(this.el, type, handler, this.context, !!modifiers?.includes('capture'))
-			}
+		this.entries = undefined
+		this.context = null
+	}
+
+	/** A contact must not continue after the element leaves the tree. */
+	beforeDisconnectCallback() {
+		if (this.hasGestures) {
+			GestureEvents.cancel(this.el)
 		}
 	}
 }
 
 
 /** Dynamic event names and listener options, including gesture events. */
-export class OnBinding implements Binding, Part {
+export class OnBinding implements Binding, Part, Disposable {
 
 	/** Bound element. */
 	protected readonly el: Element
@@ -106,8 +99,8 @@ export class OnBinding implements Binding, Part {
 	/** Whether the element participates in a connected template. */
 	private connected = false
 
-	/** Capture is part of native listener identity. */
-	private capture = false
+	/** A previously installed once listener may already have fired. */
+	private installed = false
 
 	constructor(el: Element, context: any) {
 		this.el = el
@@ -123,45 +116,63 @@ export class OnBinding implements Binding, Part {
 	) {
 		let changed = this.type !== type
 			|| !ObjectUtils.deepEqual(this.options, options, 1)
-			|| !ObjectUtils.deepEqual(this.modifiers, modifiers, 1)
+			|| !EventModifiers.sameNames(this.modifiers, modifiers)
 
-		if (changed && this.connected) {
-			this.unbindBound()
-		}
-
-		this.type = type
 		this.handler = handler
-
-		if (changed) {
-			this.options = options && {...options}
-			this.modifiers = modifiers?.slice()
+		if (!changed) {
+			return
 		}
 
-		if (changed && this.connected) {
+		this.unbindBound()
+		this.type = type
+		this.options = options && {...options}
+		this.modifiers = modifiers?.slice()
+
+		if (this.connected) {
 			this.bindCurrent()
 		}
 	}
 
-	/** Connect once, including when a cached template is restored. */
+	/** Keep the registration until its configuration changes or the binding is disabled. */
 	afterConnectCallback(_param: PartCallbackParameterMask | 0) {
-		if (!this.connected) {
-			this.connected = true
+		this.connected = true
+		
+		if (this.installed) {
+			DOMEvents.refreshDelegation(this.el)
+		}
+		else {
 			this.bindCurrent()
 		}
 	}
 
-	/** Track the original capture flag even when options change later. */
+	/** Remember installation even after a once handler has removed itself. */
 	private bindCurrent() {
 		if (this.type) {
-			this.capture = !!(this.options as DOMEventOptions)?.capture || !!this.modifiers?.includes('capture')
 			bind(this.el, this.type, this.handle, this, this.modifiers, this.options)
+			this.installed = true
 		}
 	}
 
-	/** Remove from the actual backend chosen at registration time. */
+	/** Conditional deactivation also applies while the template is cached. */
+	dispose() {
+		this.handler = null
+		this.connected = false
+		this.unbindBound()
+	}
+
+	/** Release just this registration, leaving other gesture sequences intact. */
 	protected unbindBound() {
-		if (this.type) {
-			unbind(this.el, this.type, this.handle, this, this.capture)
+		if (!this.installed || !this.type) {
+			return
+		}
+
+		this.installed = false
+		if (GestureEvents.hasType(this.type)) {
+			GestureEvents.off(this.el, this.type, this.handle, this)
+		}
+		else {
+			let capture = !!(this.options as DOMEventOptions)?.capture || !!this.modifiers?.includes('capture')
+			DOMEvents.off(this.el, this.type, this.handle, this, capture)
 		}
 	}
 
@@ -170,23 +181,24 @@ export class OnBinding implements Binding, Part {
 		(this.handler as any)?.call(this.context, ...args)
 	}
 
-	/** Drop the registration while keeping the latest binding values. */
+	/** End the current gesture without consuming the next one. */
 	beforeDisconnectCallback(_param: PartCallbackParameterMask | 0) {
-		if (this.connected) {
-			this.connected = false
-			this.unbindBound()
+		this.connected = false
+
+		if (this.type && GestureEvents.hasType(this.type)) {
+			GestureEvents.cancel(this.el)
 		}
 	}
 }
 
 
-/** Share the same event family and modifier handling for both template forms. */
+/** Register an entry and report whether its target needs gesture cancellation. */
 function bind(
 	el: Element,
 	type: EventTypeMixed,
 	handler: EventHandlerMixed,
 	scope: any,
-	modifiers?: string[],
+	modifiers?: EventModifiers.Names,
 	options?: EventOptionsMixed
 ) {
 	if (GestureEvents.hasType(type)) {
@@ -202,6 +214,8 @@ function bind(
 
 		let listen = modifiers?.includes('once') ? GestureEvents.once : GestureEvents.on
 		listen(el, type, handler as any, scope, settings)
+
+		return true
 	}
 	else if (modifiers?.length) {
 		DOMModifiableEvents.on(el, type, modifiers as any, handler as any, scope, options as DOMEventOptions)
@@ -209,15 +223,6 @@ function bind(
 	else {
 		DOMEvents.on(el, type, handler as any, scope, options as DOMEventOptions)
 	}
-}
 
-
-/** Remove both wrapped and direct callbacks using their original identity. */
-function unbind(el: Element, type: EventTypeMixed, handler: EventHandlerMixed, scope: any, capture: boolean) {
-	if (GestureEvents.hasType(type)) {
-		GestureEvents.off(el, type, handler as any, scope)
-	}
-	else {
-		DOMEvents.off(el, type, handler as any, scope, capture)
-	}
+	return false
 }

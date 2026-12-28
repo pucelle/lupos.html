@@ -4,6 +4,32 @@ import {describe, it, vi, expect} from 'vitest'
 
 
 describe('Test Component', () => {
+	it('releases both manual connection listeners on interruption and success', async () => {
+		let component = new lupos.Component()
+		for (let i = 0; i < 3; i++) {
+			let connected = component.connectManually()
+			component.remove()
+			expect(await connected).toBe(false)
+			expect(component.hasListeners()).toBe(false)
+		}
+
+		expect(await component.connectManually()).toBe(true)
+		expect(component.hasListeners()).toBe(false)
+		component.remove()
+	})
+
+	it('reports an interrupted connection even after an immediate reconnect', async () => {
+		let component = new lupos.Component()
+		let first = component.connectManually()
+		component.remove()
+		let next = component.connectManually()
+
+		expect(await first).toBe(false)
+		expect(await next).toBe(true)
+		expect(component.hasListeners()).toBe(false)
+		component.remove()
+	})
+
 	it('hydrates from a non-first child node', () => {
 		class Test extends lupos.Component {
 			getHydrateNodes(fromNode: ChildNode) {
@@ -19,6 +45,28 @@ describe('Test Component', () => {
 			el.childNodes[1],
 			el.childNodes[2],
 		])
+	})
+
+	it('cancels an interrupted update without clearing ordinary listeners', async () => {
+		let component = new lupos.Component()
+		let pending = vi.fn()
+		let ordinary = vi.fn()
+		component.on('updated', ordinary)
+
+		component.appendTo(document.body)
+		component.whenUpdated(pending)
+		component.remove()
+		component.appendTo(document.body)
+		await UpdateQueue.untilComplete()
+		expect(pending).not.toHaveBeenCalled()
+		expect(ordinary).toHaveBeenCalledOnce()
+
+		component.whenUpdated(pending)
+		component.remove()
+		await Promise.resolve()
+		expect(pending).not.toHaveBeenCalled()
+		component.off('updated', ordinary)
+		expect(component.hasListeners()).toBe(false)
 	})
 
 	it('stops an update loop after 100 renders and recovers in the next cycle', async () => {

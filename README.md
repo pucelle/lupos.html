@@ -224,7 +224,11 @@ MIT
 
 Both `:on` and `?:on` are built in. The compiler imports `OnBinding` from `lupos.html` automatically. Import it yourself only when constructing a binding directly.
 
-The compiler groups static event names on each element into one `Events` part. It connects after insertion and releases listeners on disconnection. Component events, including `@@`, use the component emitter. Touch gestures use `GestureEvents` from `ff-kit`.
+The compiler groups static event names on each element into one `Events` part. Native and delegated handlers stay installed when the element moves or is cached. Native listeners still receive explicit dispatch on a detached element. Delegated handlers normally receive bubbling events at the document. On a move between roots the runtime routes existing delegated handlers through the new document or a local listener in a shadow tree.
+
+During enter and leave, `:transition` suspends pointer, keyboard, touch, focus and form input on the transitioning subtree from preparation through playback. Other controls remain interactive. Transition notifications and application events still run. Cancellation restores input, and overlapping transitions keep the subtree blocked until the last one ends.
+
+A DOM or gesture `.once` listener fires once per registration, including across remounts. Replacing a dynamic callback preserves its registration. Changing its event configuration or explicitly disabling and enabling `?:on` creates a new registration. Disconnect cancels contacts, pending holds and tap history while preserving gesture listeners. Component events, including `@@`, use the component emitter.
 
 ```ts
 return html`

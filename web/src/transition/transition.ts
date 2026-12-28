@@ -1,5 +1,6 @@
 import {TransitionResult as SharedResult, TransitionPropertiesGetter as SharedGetter, UpdateQueue, PerFrameTransition, PerFrameTransitionOptions} from 'lupos'
 import {WebTransition, WebTransitionKeyFrame, WebTransitionOptions} from './web-transition'
+import {suspendInput} from './input'
 import {IN_SSR} from '../ssr'
 
 
@@ -126,7 +127,10 @@ export class Transition {
 	private phase?: 'enter' | 'leave'
 
 	/** Whether ready to play transition. */
-	private ready: Promise<void> | null = null
+	private ready: Promise<boolean> | null = null
+
+	/** Release the active subtree when cancelled or finished. */
+	private resumeInput?: () => void
 
 	/** Finish promise. */
 	private promise: Promise<boolean> | null = null
@@ -137,7 +141,7 @@ export class Transition {
 
 	/** Whether transition is playing, or will run. */
 	get running(): boolean {
-		return !!this.ready || this.mixedTransitions.some(t => t.transition.running)
+		return !!this.resumeInput
 	}
 
 	/** Update by new transition result like `fade()`. */
@@ -146,98 +150,69 @@ export class Transition {
 
 		// Cancel transition immediately if transition value becomes `null`.
 		if (!this.result) {
-			this.clearTransitions()
+			this.cancel()
+			this.mixedTransitions = []
 		}
 	}
 
-	private clearTransitions() {
-		for (let t of this.mixedTransitions) {
-			t.transition.cancel()
-		}
-
-		this.mixedTransitions = []
+	/** Play an enter effect after rendering. */
+	enter(result: TransitionResult): Promise<boolean> {
+		return this.play('enter', result)
 	}
 
-	/** 
-	 * Play enter transition.
-	 * e.g., `enter(fade({duration: 1000, easing: 'linear}))`.
-	 * Returns true if transition finished, false if canceled or prevented.
-	 * It will wait for update complete then reading dom properties.
-	 */
-	async enter(result: TransitionResult): Promise<boolean> {
+	/** Keep the leaving subtree inactive until removal or interruption. */
+	leave(result: TransitionResult): Promise<boolean> {
+		return this.play('leave', result)
+	}
+
+	/** Apply the phase’s input rules during preparation and playback. */
+	private async play(phase: 'enter' | 'leave', result: TransitionResult): Promise<boolean> {
 		if (IN_SSR) {
 			return true
 		}
 
-		if (!await this.prepareTransitions('enter', result)) {
-			return false
+		this.prepareReversal(phase, result)
+		this.phase = phase
+		this.result = result
+
+		let version = ++this.version
+		let finished = false
+		
+		this.resumeInput = suspendInput(this.el, phase)
+
+		try {
+			this.ready = this.prepareTransitions(phase, result, version)
+			if (!await this.ready || version !== this.version) {
+				return false
+			}
+
+			this.ready = null
+			this.el.dispatchEvent(new CustomEvent(`transition-${phase}-started`))
+
+			if (version !== this.version) {
+				return false
+			}
+
+			let players = this.mixedTransitions.map(mixed => this.playMixedTransition(mixed, phase))
+			this.promise = Promise.all(players).then(results => results.every(Boolean))
+			
+			finished = (await this.promise) && version === this.version
+		}
+		finally {
+			if (version === this.version) {
+				this.endPlayback()
+			}
 		}
 
-		let enterStartedEvent = new CustomEvent('transition-enter-started', {bubbles: false})
-		this.el.dispatchEvent(enterStartedEvent)
-
-		let promises: Promise<boolean>[] = []
-
-		for (let mixed of this.mixedTransitions) {
-			promises.push(this.playMixedTransition(mixed, 'enter'))
-		}
-
-		let pr = Promise.withResolvers<boolean>()
-		this.promise = pr.promise
-
-		let finished = (await Promise.all(promises)).every(v => v)
 		if (finished) {
-			let enterEndedEvent = new CustomEvent('transition-enter-ended', {bubbles: false})
-			this.el.dispatchEvent(enterEndedEvent)
+			this.el.dispatchEvent(new CustomEvent(`transition-${phase}-ended`))
 		}
-
-		pr.resolve(finished)
-		this.promise = null
 
 		return finished
 	}
 
-	/** 
-	 * Play leave transition.
-	 * e.g., `leave(fade({duration: 1000, easing: 'linear}))`.
-	 * Returns true if transition finished, false if canceled or prevented.
-	 * It will wait for update complete then reading dom properties.
-	 */
-	async leave(result: TransitionResult): Promise<boolean> {
-		if (IN_SSR) {
-			return true
-		}
-
-		if (!await this.prepareTransitions('leave', result)) {
-			return false
-		}
-
-		let leaveStartedEvent = new CustomEvent('transition-leave-started', {bubbles: false})
-		this.el.dispatchEvent(leaveStartedEvent)
-
-		let promises: Promise<boolean>[] = []
-
-		for (let mixed of this.mixedTransitions) {
-			promises.push(this.playMixedTransition(mixed, 'leave'))
-		}
-
-		let pr = Promise.withResolvers<boolean>()
-		this.promise = pr.promise
-
-		let finished = (await Promise.all(promises)).every(v => v)
-		if (finished) {
-			let leaveEndedEvent = new CustomEvent('transition-leave-ended', {bubbles: false})
-			this.el.dispatchEvent(leaveEndedEvent)
-		}
-
-		pr.resolve(finished)
-		this.promise = null
-
-		return finished
-	}
-
-	/** Prepare for transition properties, and update mixed transition players. */
-	private async prepareTransitions(phase: 'enter' | 'leave', result: TransitionResult): Promise<boolean> {
+	/** A reversed transition continues from the visible frame. */
+	private prepareReversal(phase: 'enter' | 'leave', result: TransitionResult) {
 		let reversing = this.phase !== phase && this.result?.getter === result.getter
 		for (let mixed of this.mixedTransitions) {
 			let player = mixed.transition
@@ -253,43 +228,21 @@ export class Transition {
 		if (this.running) {
 			this.cancel()
 		}
+	}
 
-		this.phase = phase
-		this.result = result
-
-		let version = ++this.version
-		let {promise, resolve} = Promise.withResolvers<void>()
-
-		this.ready = promise.then(() => {
-			this.ready = null
-		})
-
-		// Most transition getters will read dom properties.
-		// Ensure it firstly render, then play.
+	/** Wait for layout and ignore late results from cancelled transitions. */
+	private async prepareTransitions(phase: 'enter' | 'leave', result: TransitionResult, version: number) {
 		await UpdateQueue.untilComplete()
-
-		// May start to play another.
-		if (this.version !== version) {
-			resolve()
+		if (version !== this.version) {
 			return false
 		}
 
 		let props = await result.getter(this.el, result.options, phase)
-
-		// All async things completed.
-		resolve()
-
-		if (!props) {
+		if (!props || version !== this.version) {
 			return false
 		}
 
-		if (this.version !== version) {
-			return false
-		}
-
-		let propsArray = Array.isArray(props) ? props : [props]
-		this.updateMixedTransitions(propsArray)
-
+		this.updateMixedTransitions(Array.isArray(props) ? props : [props])
 		return true
 	}
 
@@ -398,15 +351,15 @@ export class Transition {
 	 * for web transition, will fallback to initial state,
 	 */
 	async finish() {
-		if (this.ready) {
-			await this.ready
+		let version = this.version
+
+		if (this.ready && (!await this.ready || version !== this.version)) {
+			return
 		}
-		
+
 		for (let {transition} of this.mixedTransitions) {
 			transition.finish()
 		}
-
-		this.version++
 	}
 	
 	/** 
@@ -422,17 +375,28 @@ export class Transition {
 		}
 
 		this.version++
+		this.endPlayback()
+	}
+
+	/** Clear pending work without waiting for an asynchronous getter to resolve. */
+	private endPlayback() {
+		this.ready = null
+		this.promise = null
+		this.resumeInput?.()
+		this.resumeInput = undefined
 	}
 
 	/** 
 	 * Resolved after transition end, with finished state as value.
-	 * If no transition playing, returns `false`.
+	 * If no transition is playing, returns `null`.
 	 */
 	async untilEnd(): Promise<boolean | null> {
-		if (this.ready) {
-			await this.ready
+		let version = this.version
+
+		if (this.ready && (!await this.ready || version !== this.version)) {
+			return null
 		}
-		
+
 		if (this.promise) {
 			return this.promise
 		}

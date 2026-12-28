@@ -1,4 +1,4 @@
-import {ContextVariableConstructor, EventFirer, UpdateQueue, runTracked, Updatable, promisify, untrack, trackGet, trackSet, IN_DEV, getIncrementalId, Observed, SlotContentType, getComponentSlotParameter, Part, PartCallbackParameterMask} from 'lupos'
+import {ContextVariableConstructor, EventFirer, UpdateQueue, runTracked, Updatable, promisify, untrack, trackGet, trackSet, IN_DEV, getIncrementalId, Observed, SlotContentType, getComponentSlotParameter, Part, PartCallbackParameterMask, watchComponentUpdate} from 'lupos'
 import {TemplateStyle} from './style'
 import {addElementComponentMap, deleteElementComponentMap, completeHydration, getComponentByElement, needsHydrateFrom, getComponentHydrationHash} from './from-element'
 import {TemplateSlot, SlotPosition, SlotPositionType, CompiledTemplateResult} from '../template'
@@ -529,13 +529,9 @@ export class Component<E = any> extends EventFirer<E & ComponentEvents> implemen
 	 */
 	protected onWillDisconnect() {}
 
-	/** 
-	 * Calls callback after the component get updated for the next time.
-	 * Note you need to ensure current component has been enqueued, or will be enqueued soon.
-	 * Note if immediately disconnected, `callback` may never be called.
-	 */
+	/** Wait for this turn's update unless the component disconnects first. */
 	whenUpdated(this: Component<{}>, callback: () => void) {
-		UpdateQueue.whenUpdated(this, handler => this.once('updated', handler), callback)
+		watchComponentUpdate(this, callback)
 	}
 
 	/** Returns a promise which will be resolved after the component is next time connected. */
@@ -749,7 +745,12 @@ export class Component<E = any> extends EventFirer<E & ComponentEvents> implemen
 
 		this.afterConnectCallback(param)
 
-		await Promise.race([this.untilUpdated(), this.untilWillDisconnect()])
-		return this.connected
+		if (!this.connected) {
+			return false
+		}
+
+		return new Promise<boolean>(resolve => {
+			watchComponentUpdate(this, () => resolve(true), () => resolve(false))
+		})
 	}
 }

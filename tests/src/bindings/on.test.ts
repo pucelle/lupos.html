@@ -1,4 +1,4 @@
-import {UpdateQueue} from 'lupos'
+import {DOMEvents, DOMModifiableEvents, EventModifiers, PartDelegator, UpdateQueue} from 'lupos'
 import {Component, Events, html, OnBinding} from 'lupos.html'
 import {GestureEvents} from 'ff-kit'
 import {afterEach, describe, expect, it, vi} from 'vitest'
@@ -46,12 +46,11 @@ afterEach(() => {
 describe('HTML event parts', () => {
 	it('groups methods, preserves receiver and prevents duplicate handlers across cached reconnects', async () => {
 		let com = new Buttons()
-		let add = vi.spyOn(document, 'addEventListener')
-		let remove = vi.spyOn(document, 'removeEventListener')
+		let direct = vi.spyOn(DOMEvents, 'on')
+		let modified = vi.spyOn(DOMModifiableEvents, 'on')
 		com.appendTo(document.body)
 		await UpdateQueue.untilComplete()
 		let button = com.el.querySelector('button')!
-		expect(add.mock.calls.filter(([name]) => name === 'click')).toHaveLength(1)
 
 		button.click()
 		let down = new MouseEvent('mousedown', {bubbles: true, cancelable: true})
@@ -65,17 +64,315 @@ describe('HTML event parts', () => {
 		await UpdateQueue.untilComplete()
 		button.click()
 		expect(com.calls.at(-1)).toBe('second-click')
-		com.visible = false
-		await UpdateQueue.untilComplete()
-		expect(remove.mock.calls.filter(([name]) => name === 'click')).toHaveLength(1)
-		button.click()
-		expect(com.calls).toHaveLength(4)
-		com.visible = true
-		await UpdateQueue.untilComplete()
-		expect(com.el.querySelector('button')).toBe(button)
-		button.click()
-		expect(com.calls).toHaveLength(5)
+
+		for (let i = 0; i < 3; i++) {
+			com.visible = false
+			await UpdateQueue.untilComplete()
+			button.click()
+			expect(com.calls).toHaveLength(4 + i * 2)
+
+			com.visible = true
+			await UpdateQueue.untilComplete()
+			expect(com.el.querySelector('button')).toBe(button)
+			button.click()
+			button.dispatchEvent(new MouseEvent('mousedown', {bubbles: true}))
+			button.dispatchEvent(new MouseEvent('mouseup', {bubbles: true}))
+			button.dispatchEvent(new MouseEvent('mouseup', {bubbles: true}))
+			expect(com.calls.slice(4 + i * 2)).toEqual(['second-click', 'first-mousedown'])
+		}
+
 		com.remove()
+		expect(direct.mock.calls.filter(([el, name]) => el === button && name === 'click')).toHaveLength(1)
+		expect(modified.mock.calls.filter(([el, name]) => el === button && name === 'mousedown')).toHaveLength(1)
+		expect(modified.mock.calls.filter(([el, name]) => el === button && name === 'mouseup')).toHaveLength(1)
+	})
+
+	it('installs native and delegated listeners only once across disconnects', () => {
+		let button = document.createElement('button')
+		document.body.append(button)
+		let scope = {}
+		let handler = vi.fn()
+		let off = vi.spyOn(DOMEvents, 'offNative')
+		let individual = vi.spyOn(DOMEvents, 'off')
+		let part = new Events(button, scope, [
+			'click', handler,
+			'mousedown', handler, ['prevent'],
+			'keydown', handler, ['native'],
+		])
+
+		for (let i = 0; i < 3; i++) {
+			part.afterConnectCallback()
+			part.afterConnectCallback()
+			button.click()
+			button.dispatchEvent(new Event('mousedown', {bubbles: true}))
+			button.dispatchEvent(new Event('keydown'))
+			part.beforeDisconnectCallback()
+			part.beforeDisconnectCallback()
+
+			// Repeated lifecycle callbacks alone do not remove a listener.
+			button.click()
+			button.dispatchEvent(new Event('mousedown', {bubbles: true}))
+			button.dispatchEvent(new Event('keydown'))
+			expect(handler).toHaveBeenCalledTimes((i + 1) * 6)
+			expect(individual).not.toHaveBeenCalled()
+			expect(off).not.toHaveBeenCalled()
+		}
+	})
+
+	it('shares static filters while delegated and native once listeners stay consumed', () => {
+		let names = EventModifiers.prepareStatic('left', 'once')
+		let direct = EventModifiers.prepareStatic('right', 'native', 'once')
+		let buttons = [document.createElement('button'), document.createElement('button')]
+		let handler = vi.fn()
+		let parts = buttons.map(button => new Events(button, button, [
+			'click', handler, names,
+			'click', handler, direct,
+		]))
+
+		document.body.append(...buttons)
+		for (let i = 0; i < 2; i++) {
+			for (let part of parts) {
+				part.afterConnectCallback()
+			}
+			for (let button of buttons) {
+				for (let value of [1, 0, 0, 2, 2]) {
+					button.dispatchEvent(new MouseEvent('click', {button: value, bubbles: true}))
+				}
+			}
+			expect(handler.mock.contexts).toEqual([buttons[0], buttons[0], buttons[1], buttons[1]])
+
+			for (let part of parts) {
+				part.beforeDisconnectCallback()
+			}
+		}
+	})
+
+	it('keeps a once listener independent from an ordinary use of the same method', () => {
+		let button = document.createElement('button')
+		document.body.append(button)
+		let handler = vi.fn()
+		let scope = {}
+		let part = new Events(button, scope, [
+			'click', handler,
+			'click', handler, ['once'],
+		])
+
+		part.afterConnectCallback()
+		part.beforeDisconnectCallback()
+		button.click()
+		expect(handler.mock.contexts).toEqual([scope, scope])
+
+		for (let i = 0; i < 3; i++) {
+			part.afterConnectCallback()
+			button.click()
+			button.click()
+			expect(handler).toHaveBeenCalledTimes(2 + (i + 1) * 2)
+			part.beforeDisconnectCallback()
+		}
+	})
+
+	it('keeps independent handlers in their original order across reconnects on a shared target', () => {
+		let button = document.createElement('button')
+		document.body.append(button)
+		let external = vi.fn()
+		let own = vi.fn()
+		let part = new Events(button, {}, ['click', own])
+		part.afterConnectCallback()
+		DOMEvents.on(button, 'click', external)
+		part.beforeDisconnectCallback()
+		button.click()
+		expect(own).toHaveBeenCalledOnce()
+		part.afterConnectCallback()
+		button.click()
+		expect(own).toHaveBeenCalledTimes(2)
+		expect(external).toHaveBeenCalledTimes(2)
+		expect(own.mock.invocationCallOrder[1]).toBeLessThan(external.mock.invocationCallOrder[1])
+		part.beforeDisconnectCallback()
+		DOMEvents.off(button, 'click', external)
+	})
+
+	it('chooses the backend again when reconnecting outside the original document', () => {
+		let button = document.createElement('button')
+		let handler = vi.fn()
+		let part = new Events(button, {}, ['click', handler])
+		document.body.append(button)
+		part.afterConnectCallback()
+		part.beforeDisconnectCallback()
+
+		button.remove()
+		part.afterConnectCallback()
+		button.dispatchEvent(new Event('click'))
+		part.beforeDisconnectCallback()
+		button.dispatchEvent(new Event('click'))
+		expect(handler).toHaveBeenCalledTimes(2)
+
+		let other = document.implementation.createHTMLDocument()
+		other.body.append(button)
+		part.afterConnectCallback()
+		button.dispatchEvent(new Event('click'))
+		button.click()
+		expect(handler).toHaveBeenCalledTimes(3)
+		part.beforeDisconnectCallback()
+	})
+
+	it('consumes native once only once across moves without changing the source array', () => {
+		let button = document.createElement('button')
+		let method = vi.fn()
+		let entries = ['click', method, ['native', 'once']] as ConstructorParameters<typeof Events>[2]
+		let part = new Events(button, button, entries)
+
+		for (let i = 0; i < 3; i++) {
+			document.body.append(button)
+			part.afterConnectCallback()
+			button.click()
+			button.click()
+			part.beforeDisconnectCallback()
+			button.remove()
+			button.click()
+		}
+
+		expect(method).toHaveBeenCalledOnce()
+		expect(entries[1]).toBe(method)
+	})
+
+	it('preserves duplicate methods and unrelated native listeners across document and shadow moves', () => {
+		let button = document.createElement('button')
+		let scope = {}
+		let method = vi.fn()
+		let part = new Events(button, scope, [
+			'click', method,
+			'keydown', method, ['native'],
+			'click', method, ['prevent'],
+		])
+
+		document.body.append(button)
+		part.afterConnectCallback()
+		DOMEvents.on(button, 'click', method, scope, {delegate: false})
+		part.beforeDisconnectCallback()
+
+		let other = document.implementation.createHTMLDocument()
+		other.body.append(button)
+		part.afterConnectCallback()
+		button.click()
+		expect(method).toHaveBeenCalledTimes(3)
+		part.beforeDisconnectCallback()
+		DOMEvents.offNative(button, 'click', method, scope, false)
+
+		let host = document.createElement('div')
+		document.body.append(host)
+		host.attachShadow({mode: 'open'}).append(button)
+		part.afterConnectCallback()
+		button.dispatchEvent(new MouseEvent('click'))
+		expect(method).toHaveBeenCalledTimes(5)
+		part.beforeDisconnectCallback()
+		button.dispatchEvent(new MouseEvent('click'))
+		expect(method).toHaveBeenCalledTimes(7)
+
+		document.body.append(button)
+		part.afterConnectCallback()
+		button.click()
+		expect(method).toHaveBeenCalledTimes(9)
+		part.beforeDisconnectCallback()
+	})
+
+	it('retains pending once handlers across adoption and consumption across shadow moves', () => {
+		let button = document.createElement('button')
+		let shadow = document.body.appendChild(document.createElement('div')).attachShadow({mode: 'open'})
+		let other = document.implementation.createHTMLDocument()
+		let handler = vi.fn()
+		let part = new Events(button, {}, ['click', handler, ['once']])
+		document.body.append(button)
+		part.afterConnectCallback()
+
+		for (let root of [other.body, shadow, document.body]) {
+			part.beforeDisconnectCallback()
+			root.append(button)
+			part.afterConnectCallback()
+			button.click()
+			expect(handler).toHaveBeenCalledOnce()
+		}
+	})
+
+	it('keeps native order and cancels unfinished taps without reinstalling the gesture', () => {
+		let button = document.createElement('button')
+		let order: string[] = []
+		let tap = vi.fn()
+		let slide = new PartDelegator(() => new OnBinding(button, {}))
+		slide.update(true, 'slide', vi.fn())
+		let part = new Events(button, {}, ['mousemove', () => order.push('template'), 'tap', tap])
+		document.body.append(button)
+		part.afterConnectCallback()
+		button.addEventListener('mousemove', () => order.push('external'))
+
+		/** Start and release the same contact across a physical move. */
+		function touch(type: string) {
+			let event = new Event(type, {bubbles: true})
+			Object.assign(event, {changedTouches: [{identifier: 1, clientX: 0, clientY: 0}]})
+			button.dispatchEvent(event)
+		}
+
+		touch('touchstart')
+		part.beforeDisconnectCallback()
+		button.remove()
+		button.dispatchEvent(new MouseEvent('mousemove'))
+		document.body.append(button)
+		part.afterConnectCallback()
+		touch('touchend')
+		expect(tap).not.toHaveBeenCalled()
+
+		// Disabling a sibling gesture does not detach the element.
+		slide.afterConnectCallback(0)
+		touch('touchstart')
+		slide.update(false)
+		touch('touchend')
+		expect(tap).toHaveBeenCalledOnce()
+		button.dispatchEvent(new MouseEvent('mousemove'))
+		expect(order).toEqual(['template', 'external', 'template', 'external'])
+	})
+
+	it('drops explicitly disabled dynamic listeners even when the element is cached', () => {
+		let button = document.createElement('button')
+		let handler = vi.fn()
+		let make = vi.fn(() => new OnBinding(button, {}))
+		let part = new PartDelegator(make)
+		part.update(true, 'mousemove', handler)
+		document.body.append(button)
+		part.afterConnectCallback(0)
+		part.beforeDisconnectCallback(0)
+		button.remove()
+		part.update(false)
+		button.dispatchEvent(new MouseEvent('mousemove'))
+		expect(handler).not.toHaveBeenCalled()
+
+		document.body.append(button)
+		part.afterConnectCallback(0)
+		part.update(true, 'mousemove', handler)
+		expect(make).toHaveBeenCalledTimes(2)
+		button.dispatchEvent(new MouseEvent('mousemove'))
+		expect(handler).toHaveBeenCalledOnce()
+	})
+
+	it('rearms a consumed once listener only after an explicit disable', () => {
+		let button = document.createElement('button')
+		let first = vi.fn()
+		let next = vi.fn()
+		let part = new PartDelegator(() => new OnBinding(button, {}))
+		document.body.append(button)
+		part.afterConnectCallback(0)
+		part.update(true, 'click', first, {once: true})
+		button.click()
+		part.beforeDisconnectCallback(0)
+		part.update(true, 'click', next, {once: true})
+		part.afterConnectCallback(0)
+		button.click()
+		expect(first).toHaveBeenCalledOnce()
+		expect(next).not.toHaveBeenCalled()
+
+		part.update(false)
+		part.update(true, 'click', next, {once: true})
+		button.click()
+		button.click()
+		expect(next).toHaveBeenCalledOnce()
 	})
 
 	it('hydrates without replacing the element or receiver', async () => {
@@ -105,7 +402,30 @@ describe('HTML event parts', () => {
 		button.dispatchEvent(new Event('mouseup'))
 		part.beforeDisconnectCallback(0)
 		button.dispatchEvent(new Event('mouseup'))
-		expect(b).toHaveBeenCalledTimes(2)
+		expect(b).toHaveBeenCalledTimes(3)
+	})
+
+	it('reconnects with only the latest dynamic binding after a detached update', () => {
+		let button = document.createElement('button')
+		document.body.append(button)
+		let part = new OnBinding(button, {})
+		let old = vi.fn()
+		let current = vi.fn()
+		part.update('click', old)
+		part.afterConnectCallback(0)
+		part.beforeDisconnectCallback(0)
+		button.remove()
+		part.update('mouseup', current, undefined, ['prevent'])
+		document.body.append(button)
+		part.afterConnectCallback(0)
+		part.afterConnectCallback(0)
+		button.click()
+		let event = new MouseEvent('mouseup', {bubbles: true, cancelable: true})
+		button.dispatchEvent(event)
+		expect(event.defaultPrevented).toBe(true)
+		expect(old).not.toHaveBeenCalled()
+		expect(current).toHaveBeenCalledOnce()
+		part.beforeDisconnectCallback(0)
 	})
 
 	it('keeps once consumed on equivalent updates and notices in-place option changes', () => {
@@ -117,6 +437,8 @@ describe('HTML event parts', () => {
 		part.update('click', fn, options)
 		part.afterConnectCallback(0)
 		button.click()
+		part.beforeDisconnectCallback(0)
+		part.afterConnectCallback(0)
 		part.update('click', fn, {...options})
 		button.click()
 		expect(fn).toHaveBeenCalledOnce()
@@ -127,7 +449,7 @@ describe('HTML event parts', () => {
 		part.beforeDisconnectCallback(0)
 	})
 
-	it('groups direct and delegated events and releases both on disconnect', async () => {
+	it('keeps native callbacks available for explicit dispatch after removal', async () => {
 		class Test extends Component {
 
 			/** Switch callback without installing another native listener. */
@@ -177,7 +499,55 @@ describe('HTML event parts', () => {
 		await view.remove()
 		button.click()
 		button.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'}))
-		expect(view.log).toHaveLength(4)
+		expect(view.log.slice(4)).toEqual(['second', 'Escape'])
+	})
+
+	it('consumes direct and replaceable component listeners once per registration', async () => {
+		/** Emit component events independently of the DOM host. */
+		class Control extends Component<{
+			save: (value: number) => void
+			confirm: (value: number) => void
+		}> {}
+
+		/** Exercise both component event prefixes and the latest callback. */
+		class Test extends Component {
+
+			/** Values recorded in event order. */
+			values: number[] = []
+
+			/** Replace the callback before its first invocation. */
+			alternate = false
+
+			/** Keep the original receiver for a direct method. */
+			record(value: number) {
+				this.values.push(value)
+			}
+
+			/** Distinguish the replacement callback. */
+			replace(value: number) {
+				this.values.push(-value)
+			}
+
+			override render() {
+				return html`<Control @save.once=${this.record}
+					@@confirm.once=${this.alternate ? this.replace : this.record} />`
+			}
+		}
+
+		let view = new Test()
+		view.appendTo(document.body)
+		await UpdateQueue.untilComplete()
+		let child = Control.from(view.el.firstElementChild!)!
+		view.alternate = true
+		await UpdateQueue.untilComplete()
+		child.fire('save', 1)
+		child.fire('save', 2)
+		child.fire('confirm', 3)
+		view.alternate = false
+		await UpdateQueue.untilComplete()
+		child.fire('confirm', 4)
+		expect(view.values).toEqual([1, -3])
+		view.remove()
 	})
 
 	it('routes stop to the DOM host even when the component declares click', async () => {
@@ -293,7 +663,7 @@ describe('HTML event parts', () => {
 		com.remove()
 	})
 
-	it('binds static and conditional gestures and resets once after reconnect', async () => {
+	it('retains consumed gestures and releases disabled conditional gestures', async () => {
 		class Test extends Component {
 
 			/** Dynamic registration remains independent of the static tap. */
@@ -338,11 +708,11 @@ describe('HTML event parts', () => {
 		view.appendTo(document.body)
 		await UpdateQueue.untilComplete()
 		gesture(0)
-		expect(view.calls).toEqual(['touchend', 'touchendright0', 'touchend'])
+		expect(view.calls).toEqual(['touchend', 'touchendright0'])
 		view.remove()
 	})
 
-	it('retains gesture events and removes capture registrations exactly once', () => {
+	it('keeps gesture and capture registrations installed across disconnection', () => {
 		let button = document.createElement('button')
 		document.body.append(button)
 		let capture = vi.fn()
@@ -357,9 +727,9 @@ describe('HTML event parts', () => {
 		part.beforeDisconnectCallback()
 		part.beforeDisconnectCallback()
 		button.click()
-		expect(capture.mock.contexts).toEqual([scope])
+		expect(capture.mock.contexts).toEqual([scope, scope])
 		expect(add).toHaveBeenCalledWith(button, 'tap', tap, scope, undefined)
-		expect(remove).toHaveBeenCalledWith(button, 'tap', tap, scope)
+		expect(remove).not.toHaveBeenCalled()
 	})
 
 	it('moves the DOM event part to a replacement dynamic component', async () => {

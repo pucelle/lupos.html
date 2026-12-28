@@ -49,6 +49,110 @@ describe('Test :transition', () => {
 	}
 
 
+	it('allows focus during enter and makes the subtree inert only during leave', async () => {
+		let host = document.createElement('div')
+		let button = document.createElement('button')
+		host.append(button)
+		document.body.append(host)
+
+		let transition = new lupos.Transition(host)
+		let effect = lupos.Transition.define(() => ({duration: 1000, perFrame: () => {}}))
+		let handler = vi.fn()
+		button.addEventListener('click', handler)
+
+		try {
+			for (let phase of ['enter', 'leave'] as const) {
+				let started = Promise.withResolvers<void>()
+				host.addEventListener(`transition-${phase}-started`, () => started.resolve(), {once: true})
+				let playing = transition[phase](effect())
+				expect(host.hasAttribute('inert')).toBe(phase === 'leave')
+				await started.promise
+
+				if (phase === 'enter') {
+					expect(host.style.pointerEvents).toBe('none')
+					button.focus()
+					expect(document.activeElement).toBe(button)
+				}
+				else {
+					expect(host.hasAttribute('inert')).toBe(true)
+				}
+
+				button.click()
+				await transition.finish()
+				expect(await playing).toBe(true)
+				expect(host.hasAttribute('inert')).toBe(false)
+				expect(host.style.pointerEvents).toBe('')
+			}
+
+			expect(handler).toHaveBeenCalledTimes(2)
+		}
+		finally {
+			transition.cancel()
+			host.remove()
+		}
+	})
+
+	it('tracks overlapping enters separately from a leave and restores the inline style', async () => {
+		let el = document.createElement('button')
+		el.style.setProperty('pointer-events', 'auto', 'important')
+		let first = new lupos.Transition(el)
+		let second = new lupos.Transition(el)
+		let third = new lupos.Transition(el)
+		let plays = [first.enter(lupos.fade()), second.enter(lupos.fade()), third.leave(lupos.fade())]
+		third.cancel()
+		first.cancel()
+		expect(el.hasAttribute('inert')).toBe(false)
+		expect(el.style.pointerEvents).toBe('none')
+		second.cancel()
+		expect(el.style.pointerEvents).toBe('auto')
+		expect(el.style.getPropertyPriority('pointer-events')).toBe('important')
+		expect(await Promise.all(plays)).toEqual([false, false, false])
+	})
+
+	it('releases inert only after the last leave, including cancellation and failed preparation', async () => {
+		let el = document.createElement('button')
+		let first = new lupos.Transition(el)
+		let second = new lupos.Transition(el)
+		let plays = [first.leave(lupos.fade()), second.leave(lupos.fade())]
+		first.cancel()
+		expect(el.hasAttribute('inert')).toBe(true)
+		second.cancel()
+		expect(el.hasAttribute('inert')).toBe(false)
+		expect(await Promise.all(plays)).toEqual([false, false])
+
+		let failed = lupos.Transition.define(async () => {
+			throw new Error('failed preparation')
+		})
+		await expect(first.leave(failed())).rejects.toThrow('failed preparation')
+		expect(el.hasAttribute('inert')).toBe(false)
+	})
+
+	it('preserves an existing inert attribute when a transition is cancelled', async () => {
+		let el = document.createElement('div')
+		el.setAttribute('inert', 'inert')
+		let transition = new lupos.Transition(el)
+		let playing = transition.leave(lupos.fade())
+		expect(transition.running).toBe(true)
+		transition.cancel()
+		expect(await playing).toBe(false)
+		expect(el.getAttribute('inert')).toBe('inert')
+	})
+
+	it('restores SVG interactivity after overlapping transitions', async () => {
+		let el = document.createElementNS('http://www.w3.org/2000/svg', 'rect')
+		el.style.setProperty('interactivity', 'auto', 'important')
+		let first = new lupos.Transition(el)
+		let second = new lupos.Transition(el)
+		let other = first.leave(lupos.fade())
+		let leaving = second.leave(lupos.fade())
+		second.cancel()
+		expect(el.style.getPropertyValue('interactivity')).toBe('inert')
+		first.cancel()
+		expect(el.style.getPropertyValue('interactivity')).toBe('auto')
+		expect(el.style.getPropertyPriority('interactivity')).toBe('important')
+		expect(await Promise.all([other, leaving])).toEqual([false, false])
+	})
+
 	it('resumes an interrupted per-frame leave from its visible value', async () => {
 		let div = document.createElement('div')
 		let transition = new lupos.Transition(div)
@@ -69,9 +173,12 @@ describe('Test :transition', () => {
 		expect(current).toBeGreaterThan(0)
 		let entering = transition.enter(fade())
 		expect(await leaving).toBe(false)
+		expect(div.hasAttribute('inert')).toBe(false)
+		expect(div.style.pointerEvents).toBe('none')
 		await vi.waitFor(() => expect(Number(div.style.opacity)).toBeGreaterThan(current))
 		await transition.finish()
 		expect(await entering).toBe(true)
+		expect(div.style.pointerEvents).toBe('')
 		expect(div.style.opacity).toBe('1')
 	})
 
