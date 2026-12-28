@@ -1,5 +1,5 @@
 import {DOMEvents, DOMModifiableEvents, EventModifiers, PartDelegator, UpdateQueue} from 'lupos'
-import {Component, Events, html, OnBinding} from 'lupos.html'
+import {Component, EventBinding, Events, html, OnBinding} from 'lupos.html'
 import {GestureEvents} from 'ff-kit'
 import {afterEach, describe, expect, it, vi} from 'vitest'
 import {hydrateCom} from '../hydration/utils'
@@ -85,6 +85,50 @@ describe('HTML event parts', () => {
 		expect(direct.mock.calls.filter(([el, name]) => el === button && name === 'click')).toHaveLength(1)
 		expect(modified.mock.calls.filter(([el, name]) => el === button && name === 'mousedown')).toHaveLength(1)
 		expect(modified.mock.calls.filter(([el, name]) => el === button && name === 'mouseup')).toHaveLength(1)
+	})
+
+	it('keeps grouped replacements independent and preserves once after an update', async () => {
+		/** Replace both handlers without reinstalling the listeners. */
+		class Group extends Buttons {
+
+			/** Swap the handlers together on the same element. */
+			override render() {
+				return html`<button @click=${this.alternate ? this.second : this.first}
+					@mouseup.once=${this.alternate ? this.first : this.second}></button>`
+			}
+		}
+
+		let view = new Group()
+		view.appendTo(document.body)
+		await UpdateQueue.untilComplete()
+		let button = view.el.querySelector('button')!
+
+		button.click()
+		view.alternate = true
+		await UpdateQueue.untilComplete()
+		button.click()
+		button.dispatchEvent(new MouseEvent('mouseup', {bubbles: true}))
+
+		view.alternate = false
+		await UpdateQueue.untilComplete()
+		button.dispatchEvent(new MouseEvent('mouseup', {bubbles: true}))
+		expect(view.calls).toEqual(['first-click', 'second-click', 'first-mouseup'])
+		view.remove()
+	})
+
+	it('forwards every argument with the original receiver across empty callbacks', () => {
+		let context = {}
+		let binding = new EventBinding(context)
+		let listener = vi.fn()
+
+		binding.handle(1, 2)
+		binding.handler = listener
+		binding.handle(3, 4)
+		binding.handler = null
+		binding.handle(5, 6)
+
+		expect(listener.mock.calls).toEqual([[3, 4]])
+		expect(listener.mock.contexts).toEqual([context])
 	})
 
 	it('installs native and delegated listeners only once across disconnects', () => {

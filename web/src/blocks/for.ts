@@ -92,10 +92,12 @@ export class ForBlock<T = any> implements Updatable, Part {
 
 		let oldTs = this.templates
 		let editRecord = this.loop.getEdits(keys)
+
 		if (!editRecord) {
 			for (let i = 0; i < newResults.length; i++) {
 				let old = oldTs[i]
 				let result = newResults[i]
+				
 				if (old.canUpdateBy(result)) {
 					old.update(result.values)
 				}
@@ -182,7 +184,7 @@ export class ForBlock<T = any> implements Updatable, Part {
 	private placeTemplate(key: unknown, result: CompiledTemplateResult, before?: Template) {
 		let position = before?.startInnerPosition ?? this.slot.endOuterPosition
 		let template = this.loop.takeLeaving(key, row => row.canUpdateBy(result))
-		
+
 		if (template) {
 			template.moveNodesBefore(position)
 		}

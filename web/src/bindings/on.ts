@@ -1,5 +1,8 @@
-import {DOMEventOptions, DOMEvents, DOMModifiableEvents, EventModifiers, EventType, InferEventHandler, Binding, Disposable, Part, PartCallbackParameterMask} from 'lupos'
+import {DOMEventOptions, DOMEvents, DOMModifiableEvents, EventBinding, EventModifiers, EventType, InferEventHandler, Binding, Disposable, Part, PartCallbackParameterMask} from 'lupos'
 import {ObjectUtils, GestureEvents} from 'ff-kit'
+
+
+export {EventBinding} from 'lupos'
 
 
 /** Both dom event and gesture events. */
@@ -23,7 +26,7 @@ type EventModifierMixed<T extends EventTypeMixed> = T extends GestureEvents.Even
 
 
 /** Compiler entries alternate event name and handler, followed by optional modifiers. */
-type EventEntry = EventTypeMixed | EventHandlerMixed | EventModifiers.Names
+type EventEntry = EventTypeMixed | EventHandlerMixed | EventBinding | EventModifiers.Names
 
 
 /** Static DOM and gesture listeners live as long as their element. */
@@ -55,9 +58,16 @@ export class Events implements Part {
 
 		for (let i = 0; i < entries.length;) {
 			let type = entries[i++] as EventTypeMixed
-			let handler = entries[i++] as EventHandlerMixed
+			let handler = entries[i++] as EventHandlerMixed | EventBinding
 			let modifiers = Array.isArray(entries[i]) ? entries[i++] as EventModifiers.Names : undefined
-			if (bind(this.el, type, handler, this.context, modifiers)) {
+			let scope = this.context
+
+			if (typeof handler !== 'function') {
+				scope = handler
+				handler = handler.handle
+			}
+
+			if (bind(this.el, type, handler, scope, modifiers)) {
 				this.hasGestures = true
 			}
 		}
