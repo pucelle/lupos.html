@@ -1,4 +1,4 @@
-import {DIRECT_PART_CHANGE, disconnectParts, Template as SharedTemplate, getTemplatePartParameter, Part, PartCallbackParameterMask, PartConnectedState, PartPositionType} from 'lupos'
+import {DIRECT_PART_CHANGE, Template as SharedTemplate} from 'lupos'
 import {SlotPosition, SlotStartInnerPositionType, SlotPositionType} from './slot-position'
 import {TemplateMaker, TemplateInitResult} from './template-maker'
 import {SlotPositionMap} from './slot-position-map'
@@ -15,83 +15,22 @@ const PositionMap = /*#__PURE__*/new SlotPositionMap()
  * Represents a template make from a template literal html`...`,
  * and bound with a context.
  */
-export class Template<A extends any[] = any[]> extends SharedTemplate<TemplateMaker | null, any> implements Part {
-
-	/** 
-	 * Required, a template may be appended and wait to call connect callback.
-	 * It may be then updated to be removed and call disconnect callback immediately.
-	 */
-	protected connectedState: PartConnectedState = PartConnectedState.Disconnected
-
-	/** Avoid repetitive disconnected state setting. */
-	private pendingDisconnect?: Promise<void>
+export class Template<A extends any[] = any[]> extends SharedTemplate<TemplateMaker | null, any> {
 
 	readonly el: HTMLTemplateElement
 	readonly startInnerPosition: SlotPosition<SlotStartInnerPositionType>
 	readonly update: (values: A) => void
-
-	/** Part and it's position. */
-	private readonly parts: [Part, PartPositionType][]
 
 	/** 
 	 * If `maker` is `null`, normally create template from `new Template(...)`,
 	 * not `Maker.make(...)`. then can only update by `slot.updateTemplateOnly(...)`.
 	 */
 	constructor(initResult: TemplateInitResult, maker: TemplateMaker | null, context: any) {
-		super(maker, context)
+		super(maker, context, initResult.parts)
 
 		this.el = initResult.el
 		this.startInnerPosition = initResult.position
-		this.parts = initResult.parts ?? []
 		this.update = initResult.update ?? noop
-	}
-
-	afterConnectCallback(param: PartCallbackParameterMask | 0) {
-		if (this.connectedState === PartConnectedState.Connected) {
-			return
-		}
-
-		this.pendingDisconnect = undefined
-
-		for (let [part, position] of this.parts) {
-			let partParam = getTemplatePartParameter(param, position)
-			part.afterConnectCallback(partParam)
-		}
-
-		this.connectedState = PartConnectedState.Connected
-	}
-
-	beforeDisconnectCallback(param: PartCallbackParameterMask | 0): Promise<void> | void {
-		
-		// Already disconnected.
-		if (this.connectedState === PartConnectedState.Disconnected) {
-			return
-		}
-
-		let promiseMay = disconnectParts(this.parts, param)
-
-		// When disconnecting, also broadcast it internally to pick up the promises.
-		if (this.connectedState === PartConnectedState.Disconnecting) {
-			return promiseMay
-		}
-
-		// Wait for disconnecting.
-		else if (promiseMay) {
-			this.connectedState = PartConnectedState.Disconnecting
-			this.pendingDisconnect = promiseMay
-
-			return promiseMay.then(() => {
-				if (this.pendingDisconnect === promiseMay) {
-					this.pendingDisconnect = undefined
-					this.connectedState = PartConnectedState.Disconnected
-				}
-			})
-		}
-
-		// Immediately disconnected.
-		else {
-			this.connectedState = PartConnectedState.Disconnected
-		}
 	}
 
 	/** 
