@@ -3,9 +3,9 @@ import * as lupos from '../../../web/out'
 import {describe, it, expect} from 'vitest'
 
 
-describe('Test rest slot', () => {
+describe('Projected content', () => {
 
-	it('Rest <slot>', async () => {
+	it('places caller content in the default slot', async () => {
 		class Parent extends lupos.Component {
 			protected render() {
 				return lupos.html`<Child><div>Slot Content</div></Child>`

@@ -103,7 +103,7 @@ describe('Hydration for component', () => {
 	})
 
 
-	it('rebuilds only the sidebar contents when its rest-slot marker is stale', async () => {
+	it('rebuilds only the sidebar contents when its projection marker is stale', async () => {
 		class Sidebar extends Component {
 			declare static tagName: 'nav'
 		}
@@ -139,7 +139,7 @@ describe('Hydration for component', () => {
 	it('hydrates <slot>', async () => {
 		class Parent extends Component {
 			protected render() {
-				return html`<Child>rest slot content</Child>`
+				return html`<Child>projected content</Child>`
 			}
 		}
 		
@@ -153,6 +153,6 @@ describe('Hydration for component', () => {
 		await UpdateQueue.untilComplete()
 
 		compare()
-		expect(com.el.firstElementChild!.firstElementChild!.textContent).toBe('rest slot content')
+		expect(com.el.firstElementChild!.firstElementChild!.textContent).toBe('projected content')
 	})
 })

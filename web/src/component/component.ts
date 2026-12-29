@@ -3,7 +3,7 @@ import {TemplateStyle} from './style'
 import {addElementComponentMap, deleteElementComponentMap, completeHydration, getComponentByElement, needsHydrateFrom, getComponentHydrationHash} from './from-element'
 import {TemplateSlot, SlotPosition, SlotPositionType, CompiledTemplateResult} from '../template'
 import {ComponentConstructor, RenderResult} from './types'
-import {EMPTY_SLOT_PART, SlotRange} from '../template/slot-range'
+import {EMPTY_SLOT_PART, type ProjectionRange} from '../template/projection-range'
 import {deleteContextVariables, getContextVariableDeclared, setContextVariable} from './context-variable'
 import {IN_SSR} from '../ssr'
 
@@ -190,11 +190,8 @@ export class Component<E = any> extends EventFirer<E & ComponentEvents> implemen
 	/** Help to patch render result to current element. */
 	protected $contentSlot!: TemplateSlot<any>
 
-	/** 
-	 * Cache range of rest slot content,
-	 * which will be used to fill `<slot />` element the component itself render.
-	 */
-	protected $restSlotRange: SlotRange | null = null
+	/** @internal Caller-supplied DOM nodes for the outlet or direct host. */
+	$projectionRange: ProjectionRange | null = null
 
 	constructor(el: HTMLElement = document.createElement('div')) {
 		super()
@@ -307,10 +304,8 @@ export class Component<E = any> extends EventFirer<E & ComponentEvents> implemen
 			}
 		}
 
-		// The $contentSlot parts also have the slot part, but it misses the disconnect param.
-		// Otherwise for directly embed content, which have no `<slot>` at parent component,
-		// The rest slot part have no outlet part to disconnect it later.
-		let projected = this.$restSlotRange?.part?.release(param)
+		// Preserve the original disconnect flags, including for hosts without a slot.
+		let projected = this.$projectionRange?.projection?.release(param)
 
 		let contentParam = getComponentSlotParameter(param, this.el.localName === 'slot')
 		let promise = this.$contentSlot.beforeDisconnectCallback(contentParam)
@@ -382,9 +377,9 @@ export class Component<E = any> extends EventFirer<E & ComponentEvents> implemen
 			this.$contentSlot.afterConnectCallback(contentSlotParam)
 
 			// Without an outlet the supplied nodes stay directly inside the host.
-			let range = this.$restSlotRange
+			let range = this.$projectionRange
 			if (range?.startInnerNode.parentNode === this.el) {
-				range.part?.place(this.el)
+				range.projection?.place(this.el)
 			}
 		}
 
@@ -566,53 +561,14 @@ export class Component<E = any> extends EventFirer<E & ComponentEvents> implemen
 		return promisify(this.whenWillDisconnect, this)
 	}
 
-	/** 
-	 * When a dynamic component is replaced by another,
-	 * transfer all the slot contents to it.
-	 * For internal usage only.
-	 */
-	$transferSlotContents(toCom: Component) {
-		toCom.$restSlotRange = this.$restSlotRange
-		this.$restSlotRange?.moveTo(toCom.el)
-	}
-
-	/** 
-	 * Set rest slot range from a dynamic component,
-	 * which may be used to fill `<slot>` inside current component context.
-	 * For internal usage only, and will be called by compiled codes.
-	 */
-	$setRestSlotRange(slotRange: SlotRange) {
-		this.$restSlotRange = slotRange
-	}
-
-	/** 
-	 * Set rest slot range nodes, which may be used to fill `<slot>` inside current component context.
-	 * For internal usage only, and will be called by compiled codes.
-	 */
-	$setRestSlotRangeNodes(startInnerNode: ChildNode, endInnerNode: ChildNode) {
-		this.$restSlotRange = new SlotRange(startInnerNode, endInnerNode)
-	}
-
-	/** 
-	 * Get the start inner node of rest slot range.
-	 * Only for hydration.
-	 */
-	$getRestSlotStartNode(): ChildNode | undefined {
-		return this.$restSlotRange?.startInnerNode
-	}
-
-	/** 
-	 * Apply rest slot nodes, move them to target slot element.
-	 * Use these nodes to fill `<slot />` element that the component itself render.
-	 * For internal usage only, and be called by compiled codes.
-	 */
-	$applyRestSlotNodes(toSlot: HTMLSlotElement): Part {
-		let range = this.$restSlotRange
-		if (range?.part) {
-			return range.part.outlet(toSlot)
+	/** Place projected nodes in a compiled slot outlet and return its lifecycle part. */
+	$project(slot: HTMLSlotElement): Part {
+		let range = this.$projectionRange
+		if (range?.projection) {
+			return range.projection.outlet(slot)
 		}
 
-		range?.moveTo(toSlot)
+		range?.moveTo(slot)
 
 		return EMPTY_SLOT_PART
 	}

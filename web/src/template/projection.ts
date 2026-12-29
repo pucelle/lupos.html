@@ -1,0 +1,64 @@
+import {FlatTemplateParts, Part, PartCallbackParameterMask, ProjectionPart, Template} from 'lupos'
+import type {ProjectionRange} from './projection-range'
+
+
+/** Manages the projection contents within `<slot>`. */
+export class HTMLProjection extends ProjectionPart<HTMLElement> {
+
+	/** @internal Caller-owned nodes restored by the receiving outlet. */
+	declare readonly range: ProjectionRange
+
+	/** Projected parts in template order. */
+	declare private readonly parts: FlatTemplateParts
+
+	constructor(range: ProjectionRange, parts: FlatTemplateParts) {
+		super()
+		this.range = range
+		this.parts = parts
+		range.projection = this
+	}
+
+	/** Move the nodes during initialization and connect their parts after placement. */
+	outlet(slot: HTMLSlotElement): Part {
+		this.range.moveTo(slot)
+
+		return new SlotOutlet(this, slot)
+	}
+
+	/** Connect the caller's parts in template order. */
+	protected connect(param: PartCallbackParameterMask | 0) {
+		Template.connectParts(this.parts, param)
+	}
+
+	/** Wait for projected transitions before removing their range. */
+	protected disconnect(param: PartCallbackParameterMask | 0) {
+		return Template.disconnectParts(this.parts, param)
+	}
+}
+
+
+/** A `<slot>` receiver to receive projection contents. */
+class SlotOutlet implements Part {
+
+	/** Caller that owns the range. */
+	declare private readonly projection: HTMLProjection
+
+	/** Destination in this template instance. */
+	declare private readonly slot: HTMLSlotElement
+
+	constructor(projection: HTMLProjection, slot: HTMLSlotElement) {
+		this.projection = projection
+		this.slot = slot
+	}
+
+	/** Restore projected nodes when the receiver returns. */
+	afterConnectCallback() {
+		this.projection.range.moveTo(this.slot)
+		this.projection.place(this.slot)
+	}
+
+	/** Release this placement only if it is still current. */
+	beforeDisconnectCallback(param: PartCallbackParameterMask | 0) {
+		return this.projection.release(param, this.slot)
+	}
+}

@@ -1,6 +1,6 @@
 import type {Part} from 'lupos'
 import {Component, ComponentConstructor} from '../component'
-import {SlotRange, TemplateSlot, makeTemplateByComponent} from '../template'
+import {ProjectionRange, TemplateSlot, makeTemplateByComponent} from '../template'
 import {matchDynamicComponent} from '../template/html-locator'
 
 
@@ -23,17 +23,18 @@ export class DynamicComponentBlock {
 
 	readonly binder: DynamicComponentBinder
 	readonly slot: TemplateSlot
-	readonly contentRange: SlotRange | null
+
+	/** DOM range shared by every receiver of this dynamic tag. */
+	readonly $projectionRange: ProjectionRange | null
 
 	private originalEl: HTMLElement | undefined
 	private Com: ComponentConstructor | null = null
-	private com: Component | null = null
 
-	constructor(binder: DynamicComponentBinder, originalEl: HTMLElement, slot: TemplateSlot, contentRange: SlotRange | null) {
+	constructor(binder: DynamicComponentBinder, originalEl: HTMLElement, slot: TemplateSlot, projectionRange: ProjectionRange | null = null) {
 		this.binder = binder
 		this.originalEl = originalEl
 		this.slot = slot
-		this.contentRange = contentRange
+		this.$projectionRange = projectionRange
 	}
 
 	/** Update with new Component Constructor. */
@@ -44,29 +45,24 @@ export class DynamicComponentBlock {
 
 		let el = this.originalEl
 		if (el) {
-			el = matchDynamicComponent(el, NewCom, this.contentRange)
+			el = matchDynamicComponent(el, NewCom, this.$projectionRange)
 		}
 
 		let com = new NewCom(el)
 		let events = this.binder(com)
 
-		if (this.com) {
-			this.com.$transferSlotContents(com)
+		// Only a replacement moves the nodes. The initial host may already be hydrated.
+		com.$projectionRange = this.$projectionRange
+		if (this.Com) {
+			this.$projectionRange?.moveTo(com.el)
 		}
-
-		// First time updating.
 		else {
 			this.originalEl = undefined
-
-			if (this.contentRange) {
-				com.$setRestSlotRange(this.contentRange)
-			}
 		}
-	
+
 		let template = makeTemplateByComponent(com, events || undefined)
 		this.slot.updateExternalTemplate(template, [])
 
 		this.Com = NewCom
-		this.com = com
 	}
 }

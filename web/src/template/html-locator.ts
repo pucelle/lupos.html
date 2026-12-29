@@ -1,7 +1,7 @@
 import {willHydrateFrom} from '../component'
 import {getComponentByElement, getComponentHydrationHash} from '../component/from-element'
 import type {ComponentConstructor} from '../component/types'
-import type {SlotRange} from './slot-range'
+import type {ProjectionRange} from './projection-range'
 
 
 /** Dynamic placeholders must wait for the selected constructor. */
@@ -9,7 +9,7 @@ const DynamicComponentTemplates = /*#__PURE__*/ new WeakMap<HTMLElement, Element
 
 
 /** Replace a mismatched dynamic host, keeping the caller’s slot content. */
-export function matchDynamicComponent(el: HTMLElement, Com: ComponentConstructor, slot: SlotRange | null): HTMLElement {
+export function matchDynamicComponent(el: HTMLElement, Com: ComponentConstructor, range: ProjectionRange | null): HTMLElement {
 	let template = DynamicComponentTemplates.get(el)
 	if (!template) {
 		return el
@@ -21,8 +21,8 @@ export function matchDynamicComponent(el: HTMLElement, Com: ComponentConstructor
 	}
 
 	let fresh = template.cloneNode(false) as HTMLElement
-	if (slot) {
-		fresh.append(...slot.walkNodes())
+	if (range) {
+		fresh.append(...range.walkNodes())
 	}
 
 	el.replaceWith(fresh)
@@ -145,14 +145,14 @@ export class HydrateHTMLLocator {
 					this.patchElementAttributes(tNode as Element, hNode as Element)
 
 					if (tNode.childNodes.length > 0) {
-						this.patchRestSlotNodes(tNode as Element, hNode as Element, depth)
+						this.patchProjectedNodes(tNode as Element, hNode as Element, depth)
 					}
 					else {
 						willHydrateFrom(hNode as Element, hNode.firstChild)
 					}
 				}
 
-				// Skip rest slot contents hydration.
+				// The caller hydrates projected content.
 				else if ((tNode as Element).localName !== 'slot') {
 					this.patchElementAttributes(tNode as Element, hNode as Element)
 
@@ -251,21 +251,21 @@ export class HydrateHTMLLocator {
 		return !hash || expected === '' || expected === hash
 	}
 
-	/** Patch for rest slot nodes. */
-	private patchRestSlotNodes(tNode: Element, hNode: Element, depth: number) {
+	/** Match projected nodes even when a receiver has moved them. */
+	private patchProjectedNodes(tNode: Element, hNode: Element, depth: number) {
 
-		// Locate hydrated rest slot contents.
-		let restSlotMarkerId = tNode.firstChild!.textContent!
-		let restSlotMarker = this.walkAndFindMarker(hNode, restSlotMarkerId)
+		// Locate the projection marker.
+		let projectionMarkerId = tNode.firstChild!.textContent!
+		let projectionMarker = this.walkAndFindMarker(hNode, projectionMarkerId)
 
-		if (restSlotMarker) {
-			let restSlotParent = restSlotMarker.parentElement!
+		if (projectionMarker) {
+			let projectionParent = projectionMarker.parentElement!
 
 
 			// Have `<slot />` exists in component,
 			// rest nodes get inserted into it.
-			if (restSlotParent.localName === 'slot') {
-				let hNodes = restSlotParent.childNodes
+			if (projectionParent.localName === 'slot') {
+				let hNodes = projectionParent.childNodes
 				this.patchNodesRecursively(tNode.childNodes, hNodes, depth + 1, true)
 
 				// Hydrate from first child of component.
@@ -275,7 +275,7 @@ export class HydrateHTMLLocator {
 			// `<slot />` is not exist in component,
 			// rest nodes get inserted into start position of component.
 			else {
-				let hNodes = restSlotParent.childNodes
+				let hNodes = projectionParent.childNodes
 				let endIndex = this.patchNodesRecursively(tNode.childNodes, hNodes, depth + 1, true)
 				let fromNode = endIndex >= hNodes.length ? null : hNodes[endIndex]
 
@@ -337,20 +337,17 @@ export class HydrateHTMLLocator {
 	/** Clear hydration nodes that have no template nodes match. */
 	private clearHydrateNodes(templateNodes: ArrayLike<ChildNode>, hydrateNodes: ArrayLike<ChildNode>, hIndex: number) {
 		
-		// Like `<Row><Col /></Row>`, row template not specify `<slot>`,
-		// so `<Col />` becomes silent rest slot contents.
+		// A direct host such as <Row><Col /></Row> must retain its projected children.
 		let clearFromIndex = hydrateNodes.length - 1
 
 		if (templateNodes.length === 0) {
-			let containerCom = getComponentByElement(hydrateNodes[0].parentElement!)
-			if (containerCom) {
-				let restSlotStartNode = containerCom.$getRestSlotStartNode()
-				if (restSlotStartNode) {
-					for (let i = hydrateNodes.length - 1; i >= hIndex; i--) {
-						if (hydrateNodes[i] === restSlotStartNode) {
-							clearFromIndex = i - 1
-							break
-						}
+			let host = getComponentByElement(hydrateNodes[0].parentElement!)
+			let start = host?.$projectionRange?.startInnerNode
+			if (start) {
+				for (let i = clearFromIndex; i >= hIndex; i--) {
+					if (hydrateNodes[i] === start) {
+						clearFromIndex = i - 1
+						break
 					}
 				}
 			}
