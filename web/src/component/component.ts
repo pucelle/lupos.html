@@ -46,7 +46,6 @@ const enum ComponentStateMask {
 	Created = 1 << 1,
 	ReadyAlready = 1 << 2,
 	Connected = 1 << 3,
-	Disconnecting = 1 << 4,
 	WillCallConnectCallback = 1 << 5,
 	NeedsCompleteHydrate = 1 << 6,
 }
@@ -187,6 +186,9 @@ export class Component<E = any> extends EventFirer<E & ComponentEvents> implemen
 	 */
 	protected $stateMask: ComponentStateMask | 0 = 0
 
+	/** @untracked Only the current leave may finish this disconnection. */
+	private pendingDisconnect?: Promise<void>
+
 	/** Help to patch render result to current element. */
 	protected $contentSlot!: TemplateSlot<any>
 
@@ -227,7 +229,7 @@ export class Component<E = any> extends EventFirer<E & ComponentEvents> implemen
 	 * Note this property is not observable.
 	 */
 	get disconnecting(): boolean {
-		return (this.$stateMask & ComponentStateMask.Disconnecting) > 0
+		return !!this.pendingDisconnect
 	}
 
 	/** 
@@ -262,7 +264,7 @@ export class Component<E = any> extends EventFirer<E & ComponentEvents> implemen
 		}
 
 		this.$stateMask |= (ComponentStateMask.Connected | ComponentStateMask.WillCallConnectCallback)
-		this.$stateMask &= ~ComponentStateMask.Disconnecting
+		this.pendingDisconnect = undefined
 
 		// Call connect callback if not yet.
 		let contentSlotParam = getComponentSlotParameter(param, this.el.localName === 'slot')
@@ -277,16 +279,7 @@ export class Component<E = any> extends EventFirer<E & ComponentEvents> implemen
 	}
 
 	beforeDisconnectCallback(this: Component<{}>, param: PartCallbackParameterMask | 0): Promise<void> | void {
-		let connected = this.connected
-		let disconnecting = this.disconnecting
-
-		// Not connected means already disconnected or disconnecting.
-		let fullyDisconnected = !connected && !disconnecting
-		if (fullyDisconnected) {
-			return
-		}
-
-		if (connected) {
+		if (this.connected) {
 			untrack(this)
 
 			// Must delete, using Element as key will cause it not trigger GC.
@@ -303,6 +296,9 @@ export class Component<E = any> extends EventFirer<E & ComponentEvents> implemen
 				return
 			}
 		}
+		else if (!this.disconnecting) {
+			return
+		}
 
 		// Preserve the original disconnect flags, including for hosts without a slot.
 		let projected = this.$projectionRange?.projection?.release(param)
@@ -314,18 +310,19 @@ export class Component<E = any> extends EventFirer<E & ComponentEvents> implemen
 			promise = promise ? Promise.all([promise, projected]).then(() => {}) : projected
 		}
 
-		// When disconnecting, also broadcast it internally to pick up the promises.
-		if (disconnecting) {
+		this.pendingDisconnect = promise || undefined
+
+		if (promise) {
+
+			// Return the original promise so callers still receive any rejection.
+			let finish = () => {
+				if (this.pendingDisconnect === promise) {
+					this.pendingDisconnect = undefined
+				}
+			}
+
+			promise.then(finish, finish)
 			return promise
-		}
-
-		// Wait for disconnecting.
-		else if (promise) {
-			this.$stateMask |= ComponentStateMask.Disconnecting
-
-			return promise.then(() => {
-				this.$stateMask &= ~ComponentStateMask.Disconnecting
-			})
 		}
 	}
 
@@ -662,10 +659,10 @@ export class Component<E = any> extends EventFirer<E & ComponentEvents> implemen
 
 			let promiseMay = this.beforeDisconnectCallback(param)
 
-			// Wait for disconnect promise, then remove node.
+			// A cancelled leave can finish after another leave has started.
 			if (promiseMay) {
 				return promiseMay.then(() => {
-					if (!this.connected) {
+					if (!this.connected && !this.disconnecting) {
 						this.el.remove()
 					}
 				})

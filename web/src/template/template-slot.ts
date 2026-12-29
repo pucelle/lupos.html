@@ -22,6 +22,9 @@ export class TemplateSlot<T extends SlotContentType | null = SlotContentType | n
 	 */
 	connectedState: PartConnectedState = PartConnectedState.Disconnected
 
+	/** Only the current leave may finish this disconnection. */
+	private pendingDisconnect?: Promise<void>
+
 	/** End outer position, indicates where to put new content. */
 	readonly endOuterPosition: SlotPosition<SlotEndOuterPositionType>
 
@@ -71,6 +74,7 @@ export class TemplateSlot<T extends SlotContentType | null = SlotContentType | n
 			return
 		}
 
+		this.pendingDisconnect = undefined
 		this.connectedState = PartConnectedState.Connected
 		this.request?.connect()
 		if (this.settled) {
@@ -125,23 +129,22 @@ export class TemplateSlot<T extends SlotContentType | null = SlotContentType | n
 			}
 		}
 
-		// When disconnecting, also broadcast it internally to pick up the promises.
-		if (this.connectedState === PartConnectedState.Disconnecting) {
-			return promiseMay
-		}
+		this.pendingDisconnect = promiseMay || undefined
 
-		// Wait for disconnecting.
-		else if (promiseMay) {
+		if (promiseMay) {
 			this.connectedState = PartConnectedState.Disconnecting
 
-			return promiseMay.then(() => {
-				if (this.connectedState === PartConnectedState.Disconnecting) {
+			// A reconnect may have started another leave before this one settles.
+			let finish = () => {
+				if (this.pendingDisconnect === promiseMay) {
+					this.pendingDisconnect = undefined
 					this.connectedState = PartConnectedState.Disconnected
 				}
-			})
-		}
+			}
 
-		// Immediately disconnected.
+			promiseMay.then(finish, finish)
+			return promiseMay
+		}
 		else {
 			this.connectedState = PartConnectedState.Disconnected
 		}
