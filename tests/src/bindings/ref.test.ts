@@ -55,7 +55,7 @@ describe('Test :ref', () => {
 		class Parent extends lupos.Component {
 			show = true
 
-			/** Record each publication, including releases. */
+			/** Records each assigned element and each `null` sent when the reference is released. */
 			record(el: Element | null) {
 				values.push(el)
 			}

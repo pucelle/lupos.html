@@ -5,10 +5,13 @@ import type {ProjectionRange} from './projection-range'
 /** Manages the projection contents within `<slot>`. */
 export class HTMLProjection extends ProjectionPart<HTMLElement> {
 
-	/** @internal Caller-owned nodes restored by the receiving outlet. */
+	/**
+	 * The caller-owned range that the receiving outlet restores on connection.
+	 * @internal
+	 */
 	declare readonly range: ProjectionRange
 
-	/** Projected parts in template order. */
+	/** The projected parts in the caller's template order. */
 	declare private readonly parts: FlatTemplateParts
 
 	constructor(range: ProjectionRange, parts: FlatTemplateParts) {
@@ -18,19 +21,19 @@ export class HTMLProjection extends ProjectionPart<HTMLElement> {
 		range.projection = this
 	}
 
-	/** Move the nodes during initialization and connect their parts after placement. */
+	/** Moves the nodes into the slot and returns a part that connects them after placement. */
 	outlet(slot: HTMLSlotElement): Part {
 		this.range.moveTo(slot)
 
 		return new SlotOutlet(this, slot)
 	}
 
-	/** Connect the caller's parts in template order. */
+	/** Connects the caller's parts in template order. */
 	protected connect(param: PartCallbackParameterMask | 0) {
 		Template.connectParts(this.parts, param)
 	}
 
-	/** Wait for projected transitions before removing their range. */
+	/** Disconnects projected parts and waits for their transitions before the range is removed. */
 	protected disconnect(param: PartCallbackParameterMask | 0) {
 		return Template.disconnectParts(this.parts, param)
 	}
@@ -40,10 +43,10 @@ export class HTMLProjection extends ProjectionPart<HTMLElement> {
 /** A `<slot>` receiver to receive projection contents. */
 class SlotOutlet implements Part {
 
-	/** Caller that owns the range. */
+	/** The caller's projection that owns the range. */
 	declare private readonly projection: HTMLProjection
 
-	/** Destination in this template instance. */
+	/** The destination slot in this template instance. */
 	declare private readonly slot: HTMLSlotElement
 
 	constructor(projection: HTMLProjection, slot: HTMLSlotElement) {
@@ -51,13 +54,13 @@ class SlotOutlet implements Part {
 		this.slot = slot
 	}
 
-	/** Restore projected nodes when the receiver returns. */
+	/** Called after the receiver connects. Restores the projected nodes to this slot. */
 	afterConnectCallback() {
 		this.projection.range.moveTo(this.slot)
 		this.projection.place(this.slot)
 	}
 
-	/** Release this placement only if it is still current. */
+	/** Called before disconnection. Releases the placement only if this slot still owns it. */
 	beforeDisconnectCallback(param: PartCallbackParameterMask | 0) {
 		return this.projection.release(param, this.slot)
 	}

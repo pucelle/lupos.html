@@ -36,7 +36,7 @@ export class SlotPosition<T = SlotPositionType> {
 		this.marker = target
 	}
 	
-	/** The node immediately after this boundary, or null at the end of the parent. */
+	/** Returns the node immediately after this boundary, or `null` at the end of the parent. */
 	getStartNode(): ChildNode | null {
 		if (this.type === SlotPositionType.Before) {
 			return (this.marker as ChildNode)
@@ -58,7 +58,11 @@ export class SlotPosition<T = SlotPositionType> {
 		}
 	}
 
-	/** Preserve focus and custom element state when reordering a single sibling. */
+	/**
+	 * Moves a node before this boundary.
+	 * Uses `moveBefore()` when available
+	 * to preserve focus and custom element state during sibling reordering.
+	 */
 	moveNodeBefore(node: ChildNode) {
 		let before = this.getStartNode()
 		let parent = before ? before.parentNode : this.marker as Element

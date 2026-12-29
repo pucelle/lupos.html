@@ -88,10 +88,11 @@ describe('HTML event parts', () => {
 	})
 
 	it('keeps grouped replacements independent and preserves once after an update', async () => {
-		/** Replace both handlers without reinstalling the listeners. */
+
+		/** Represents a group whose callbacks can change without reinstalling the listeners. */
 		class Group extends Buttons {
 
-			/** Swap the handlers together on the same element. */
+			/** Renders two handlers that change together on the same element. */
 			override render() {
 				return html`<button @click=${this.alternate ? this.second : this.first}
 					@mouseup.once=${this.alternate ? this.first : this.second}></button>`
@@ -547,27 +548,28 @@ describe('HTML event parts', () => {
 	})
 
 	it('consumes direct and replaceable component listeners once per registration', async () => {
-		/** Emit component events independently of the DOM host. */
+
+		/** Represents a control that fires component events independently of its DOM host. */
 		class Control extends Component<{
 			save: (value: number) => void
 			confirm: (value: number) => void
 		}> {}
 
-		/** Exercise both component event prefixes and the latest callback. */
+		/** Represents a component that tests both event prefixes and callback replacement. */
 		class Test extends Component {
 
-			/** Values recorded in event order. */
+			/** The values received in event order. */
 			values: number[] = []
 
-			/** Replace the callback before its first invocation. */
+			/** Whether to replace the confirmation callback before its first invocation. */
 			alternate = false
 
-			/** Keep the original receiver for a direct method. */
+			/** Records the value on the original receiver of the method. */
 			record(value: number) {
 				this.values.push(value)
 			}
 
-			/** Distinguish the replacement callback. */
+			/** Records the negated value to distinguish calls to the replacement handler. */
 			replace(value: number) {
 				this.values.push(-value)
 			}

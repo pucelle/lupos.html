@@ -2,23 +2,23 @@ import type {Part} from 'lupos'
 import type {HTMLProjection} from './projection'
 
 
-/** Projected DOM without lifecycle callbacks still contributes a part at its outlet. */
+/** The placeholder part for an outlet whose projected DOM has no lifecycle callbacks. */
 export const EMPTY_SLOT_PART: Part = {
 	afterConnectCallback() {},
 	beforeDisconnectCallback() {},
 }
 
 
-/** Inclusive range of caller-supplied DOM nodes, bounded by stable nodes or markers. */
+/** Represents an inclusive range of caller-supplied DOM nodes bounded by stable nodes or markers. */
 export class ProjectionRange {
 
-	/** First node in the projected range. */
+	/** The first node included in the projected range. */
 	readonly startInnerNode: ChildNode
 
-	/** Last node in the projected range. */
+	/** The last node included in the projected range. */
 	readonly endInnerNode: ChildNode
 
-	/** Only callers with lifecycle parts need a projection. */
+	/** The projection that manages lifecycle callbacks, if the caller supplied any parts. */
 	projection?: HTMLProjection
 
 	constructor(startInnerNode: ChildNode, endInnerNode: ChildNode) {
@@ -26,7 +26,7 @@ export class ProjectionRange {
 		this.endInnerNode = endInnerNode
 	}
 
-	/** Hydrated and cached nodes may already be in the correct container. */
+	/** Moves the range into the parent unless hydrated or cached nodes are already in place. */
 	moveTo(parent: HTMLElement) {
 		if (this.startInnerNode.parentNode !== parent) {
 			parent.append(...this.walkNodes())

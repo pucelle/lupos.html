@@ -251,10 +251,10 @@ export class HydrateHTMLLocator {
 		return !hash || expected === '' || expected === hash
 	}
 
-	/** Match projected nodes even when a receiver has moved them. */
+	/** Matches projected nodes during hydration even if the receiver has moved them. */
 	private patchProjectedNodes(tNode: Element, hNode: Element, depth: number) {
 
-		// Locate the projection marker.
+		// The marker identifies the projection after the receiver moves its nodes.
 		let projectionMarkerId = tNode.firstChild!.textContent!
 		let projectionMarker = this.walkAndFindMarker(hNode, projectionMarkerId)
 
@@ -337,7 +337,8 @@ export class HydrateHTMLLocator {
 	/** Clear hydration nodes that have no template nodes match. */
 	private clearHydrateNodes(templateNodes: ArrayLike<ChildNode>, hydrateNodes: ArrayLike<ChildNode>, hIndex: number) {
 		
-		// A direct host such as <Row><Col /></Row> must retain its projected children.
+		// A direct host such as `<Row><Col /></Row>`
+		// must keep its projected children during hydration.
 		let clearFromIndex = hydrateNodes.length - 1
 
 		if (templateNodes.length === 0) {

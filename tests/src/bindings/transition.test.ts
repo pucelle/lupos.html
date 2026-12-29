@@ -193,7 +193,8 @@ describe('Test :transition', () => {
 			onfinish: () => {},
 		}
 
-		// Happy DOM has no animation timeline. Supply the current style until cancellation.
+		// Happy DOM has no animation timeline,
+		// so the mock supplies the current style until cancellation.
 		let animate = vi.fn((_frames: Keyframe[] | PropertyIndexedKeyframes | null) => {
 			started.resolve()
 			return animation as unknown as Animation
@@ -220,15 +221,15 @@ describe('Test :transition', () => {
 
 	it('keeps a second leave active when the cancelled leave settles', async () => {
 
-		/** Expose the slot state alongside the component and DOM state. */
+		/** Represents a view that exposes its slot state alongside the component and DOM state. */
 		class View extends lupos.Component {
 
-			/** Current state of the component’s content slot. */
+			/** The current connection state of the component's content slot. */
 			get slotState() {
 				return this.$contentSlot.connectedState
 			}
 
-			/** Play only the leave phase on the child. */
+			/** Renders a child that plays only the leave phase of its transition. */
 			protected render() {
 				return lupos.html`<div :transition.global.leave=${perFrameFade()}></div>`
 			}
@@ -245,7 +246,7 @@ describe('Test :transition', () => {
 		let first = view.remove(true)
 		await started.promise
 
-		// Start the next leave before cancellation of the first has propagated.
+		// Start the next leave before cancellation of the first one reaches the slot.
 		let second: Promise<void> | void = undefined
 		view.once('updated', () => {
 			second = view.remove(true)

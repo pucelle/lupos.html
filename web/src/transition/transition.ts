@@ -84,7 +84,7 @@ interface MixedTransition {
 	transition: PerFrameTransition | WebTransition
 	props: PerFrameTransitionProperties | WebTransitionProperties
 
-	/** Visible value when the same effect changes direction mid-flight. */
+	/** The visible value from which the effect resumes when its direction reverses. */
 	from?: number | WebTransitionKeyFrame
 }
 
@@ -123,7 +123,10 @@ export class Transition {
 	private result: TransitionResult | null = null
 	private mixedTransitions: MixedTransition[] = []
 
-	/** Only opposite phases of the same transition can resume an interrupted frame. */
+	/**
+	 * The active phase.
+	 * An interrupted frame can resume only in the opposite phase of the same transition.
+	 */
 	private phase?: 'enter' | 'leave'
 
 	/** Whether ready to play transition. */

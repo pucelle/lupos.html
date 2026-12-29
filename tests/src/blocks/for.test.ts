@@ -126,7 +126,10 @@ function renderKeyed(items: KeyedItem[], key: ForBlockKey<KeyedItem> = 'id') {
 }
 
 
-/** DOM removal runs through disconnect promises independently of the render queue. */
+/**
+ * Settles the leave and waits for disconnect callbacks
+ * to remove the DOM nodes outside the render queue.
+ */
 async function settleLeave(wait: PromiseWithResolvers<boolean>, finished: boolean) {
 	wait.resolve(finished)
 	await new Promise(resolve => setTimeout(resolve, 0))
@@ -185,7 +188,7 @@ describe('Test keyed For Block', () => {
 			.mockReturnValueOnce(first.promise)
 			.mockReturnValueOnce(second.promise)
 
-		/** Keep a second root in each row to check the entire DOM range moves together. */
+		/** Renders two roots per row to verify that the whole DOM range moves together. */
 		let render = (items: KeyedItem[]) => lupos.html`<lu:for ${item} of ${items} key="id">
 			<div :transition=${lupos.fade()}>${item.label}</div><span>${item.id}</span>
 		</lu:for>`
@@ -235,7 +238,7 @@ describe('Test keyed For Block', () => {
 		let wait = Promise.withResolvers<boolean>()
 		let leave = vi.spyOn(lupos.Transition.prototype, 'leave').mockReturnValue(wait.promise)
 
-		/** Select a different template maker for the same key. */
+		/** Renders a different template for the same row key. */
 		let render = (items: KeyedItem[]) => lupos.html`<lu:for ${items} key="id">${item =>
 			item.label === 'old'
 				? lupos.html`<div :transition.leave=${lupos.fade()}>old</div>`

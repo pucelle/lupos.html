@@ -59,7 +59,10 @@ function defineCallbacks(name: string) {
 		/** Ensure native moves without disconnecting and reconnecting the component. */
 		connectedMoveCallback() {}
 
-		/** Ordinary removal and reinsertion still disconnect the component. */
+		/**
+		 * Called when the custom element leaves the document,
+		 * including during ordinary removal and reinsertion.
+		 */
 		disconnectedCallback() {
 			onCustomElementDisconnected(this)
 		}

@@ -22,7 +22,7 @@ export class TemplateSlot<T extends SlotContentType | null = SlotContentType | n
 	 */
 	connectedState: PartConnectedState = PartConnectedState.Disconnected
 
-	/** Only the current leave may finish this disconnection. */
+	/** The pending leave for the current disconnection. Reconnecting invalidates it. */
 	private pendingDisconnect?: Promise<void>
 
 	/** End outer position, indicates where to put new content. */
@@ -134,7 +134,7 @@ export class TemplateSlot<T extends SlotContentType | null = SlotContentType | n
 		if (promiseMay) {
 			this.connectedState = PartConnectedState.Disconnecting
 
-			// A reconnect may have started another leave before this one settles.
+			// The slot may have reconnected and started another leave before this one settles.
 			let finish = () => {
 				if (this.pendingDisconnect === promiseMay) {
 					this.pendingDisconnect = undefined

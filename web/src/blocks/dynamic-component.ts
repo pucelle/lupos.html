@@ -24,7 +24,7 @@ export class DynamicComponentBlock {
 	readonly binder: DynamicComponentBinder
 	readonly slot: TemplateSlot
 
-	/** DOM range shared by every receiver of this dynamic tag. */
+	/** The DOM range shared by successive receivers of the dynamic tag. */
 	readonly $projectionRange: ProjectionRange | null
 
 	private originalEl: HTMLElement | undefined
@@ -51,7 +51,8 @@ export class DynamicComponentBlock {
 		let com = new NewCom(el)
 		let events = this.binder(com)
 
-		// Only a replacement moves the nodes. The initial host may already be hydrated.
+		// Only replacements move the projected nodes.
+		// The initial host may already contain hydrated content.
 		com.$projectionRange = this.$projectionRange
 		if (this.Com) {
 			this.$projectionRange?.moveTo(com.el)

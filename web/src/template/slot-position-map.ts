@@ -2,40 +2,46 @@ import type {Template} from './template'
 import type {SlotPosition} from './slot-position'
 
 
-/** Track each template and the boundary immediately after it in both directions. */
+/** Represents the two-way mapping between each template and the boundary immediately after it. */
 export class SlotPositionMap {
 
-	/** Boundary immediately after each template. */
+	/** The boundary immediately after each template. */
 	private tpMap = new WeakMap<Template<any>, SlotPosition>()
 
-	/** Template immediately before each boundary, if any. */
+	/** The template immediately before each boundary, if any. */
 	private ptMap = new WeakMap<SlotPosition, Template<any>>()
 
-	/** Insert a template between the previous template and the destination. */
+	/** Links a template between its predecessor and the destination boundary. */
 	addPosition(template: Template<any>, position: SlotPosition) {
 		this.link(this.ptMap.get(position), template.startInnerPosition)
 		this.link(template, position)
 	}
 
-	/** Return the exclusive end of the template's node range. */
+	/**
+	 * Returns the exclusive end of the template's node range,
+	 * or `undefined` if it has no recorded position.
+	 */
 	getPosition(template: Template<any>): SlotPosition | undefined {
 		return this.tpMap.get(template)
 	}
 
-	/** Close the old gap and overwrite the moved template's links in place. */
+	/** Updates the links at the old and new boundaries when a template moves. */
 	movePosition(template: Template<any>, oldPosition: SlotPosition, position: SlotPosition) {
 		this.link(this.ptMap.get(template.startInnerPosition), oldPosition)
 		this.addPosition(template, position)
 	}
 
-	/** Close the gap and discard both links owned by the removed template. */
+	/** Removes both links for the template and joins its predecessor to the following boundary. */
 	deletePosition(template: Template<any>, position: SlotPosition) {
 		this.link(this.ptMap.get(template.startInnerPosition), position)
 		this.tpMap.delete(template)
 		this.ptMap.delete(template.startInnerPosition)
 	}
 
-	/** The first boundary in a range has no preceding template. */
+	/**
+	 * Links a boundary to its preceding template, if any.
+	 * The first boundary has no predecessor.
+	 */
 	private link(template: Template<any> | undefined, position: SlotPosition) {
 		if (template) {
 			this.tpMap.set(template, position)

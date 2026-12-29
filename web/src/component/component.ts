@@ -186,13 +186,20 @@ export class Component<E = any> extends EventFirer<E & ComponentEvents> implemen
 	 */
 	protected $stateMask: ComponentStateMask | 0 = 0
 
-	/** @untracked Only the current leave may finish this disconnection. */
+	/**
+	 * The pending leave for the current disconnection.
+	 * Reconnecting invalidates it.
+	 * @untracked
+	 */
 	private pendingDisconnect?: Promise<void>
 
 	/** Help to patch render result to current element. */
 	protected $contentSlot!: TemplateSlot<any>
 
-	/** @internal Caller-supplied DOM nodes for the outlet or direct host. */
+	/**
+	 * The caller's DOM nodes for a slot outlet or a host that receives them directly.
+	 * @internal
+	 */
 	$projectionRange: ProjectionRange | null = null
 
 	constructor(el: HTMLElement = document.createElement('div')) {
@@ -300,7 +307,7 @@ export class Component<E = any> extends EventFirer<E & ComponentEvents> implemen
 			return
 		}
 
-		// Preserve the original disconnect flags, including for hosts without a slot.
+		// Preserve the original disconnect flags even when the host has no slot.
 		let projected = this.$projectionRange?.projection?.release(param)
 
 		let contentParam = getComponentSlotParameter(param, this.el.localName === 'slot')
@@ -314,7 +321,7 @@ export class Component<E = any> extends EventFirer<E & ComponentEvents> implemen
 
 		if (promise) {
 
-			// Return the original promise so callers still receive any rejection.
+			// Keep the original promise so callers receive any rejection.
 			let finish = () => {
 				if (this.pendingDisconnect === promise) {
 					this.pendingDisconnect = undefined
@@ -521,7 +528,7 @@ export class Component<E = any> extends EventFirer<E & ComponentEvents> implemen
 	 */
 	protected onWillDisconnect() {}
 
-	/** Wait for this turn's update unless the component disconnects first. */
+	/** Runs the callback after this turn's update unless the component disconnects first. */
 	whenUpdated(this: Component<{}>, callback: () => void) {
 		watchComponentUpdate(this, callback)
 	}
@@ -659,7 +666,7 @@ export class Component<E = any> extends EventFirer<E & ComponentEvents> implemen
 
 			let promiseMay = this.beforeDisconnectCallback(param)
 
-			// A cancelled leave can finish after another leave has started.
+			// A canceled leave can settle after another leave has started.
 			if (promiseMay) {
 				return promiseMay.then(() => {
 					if (!this.connected && !this.disconnecting) {

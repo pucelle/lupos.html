@@ -180,7 +180,10 @@ export class ForBlock<T = any> implements Updatable, Part {
 		this.hydrateNodes = undefined
 	}
 
-	/** A returning row is still in the DOM. Move it to its new boundary before reconnecting. */
+	/**
+	 * Places a row at its new boundary before reconnecting it,
+	 * even if it is still in the DOM from a pending leave.
+	 */
 	private placeTemplate(key: unknown, result: CompiledTemplateResult, before?: Template) {
 		let position = before?.startInnerPosition ?? this.slot.endOuterPosition
 		let template = this.loop.takeLeaving(key, row => row.canUpdateBy(result))
@@ -205,7 +208,7 @@ export class ForBlock<T = any> implements Updatable, Part {
 		}
 	}
 
-	/** Only recycle the DOM range if the row stays absent throughout its leave. */
+	/** Recycles a row's DOM range only if the row stays absent throughout its leave. */
 	private releaseTemplate(index: number, template: Template) {
 		let pending = template.beforeDisconnectCallback(DIRECT_PART_CHANGE)
 		this.loop.releaseRow(index, template, pending, recycleRow)
@@ -213,7 +216,7 @@ export class ForBlock<T = any> implements Updatable, Part {
 }
 
 
-/** The shared loop has already waited for all disconnect callbacks. */
+/** Recycles a row after the shared loop finishes waiting for its disconnect callbacks. */
 function recycleRow(template: Template) {
 	template.$recycleDisconnectedNodes()
 }

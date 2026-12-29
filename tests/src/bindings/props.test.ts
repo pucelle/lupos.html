@@ -4,7 +4,7 @@ import {afterEach, describe, expect, it} from 'vitest'
 import {hydrateCom} from '../hydration/utils'
 
 
-/** A component with both explicit and bag-supplied inputs. */
+/** Represents a component with both explicit inputs and inputs supplied through `:props`. */
 class Badge extends Component {
 
 	/** Caption supplied by the parent. */
