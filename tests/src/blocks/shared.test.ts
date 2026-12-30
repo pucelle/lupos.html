@@ -2,7 +2,7 @@ import {describe, it, expect} from 'vitest'
 import {
 	CacheBlock as SharedCacheBlock, CacheableKeyedBlock as SharedCacheableKeyedBlock,
 	KeyedBlock as SharedKeyedBlock, WeakCacheableKeyedBlock as SharedWeakCacheableKeyedBlock,
-	SlotContentType,
+	SlotContentType, UpdateQueue,
 } from 'lupos'
 import {
 	CacheBlock, CacheableKeyedBlock, KeyedBlock, WeakCacheableKeyedBlock, CompiledTemplateResult,
@@ -44,12 +44,16 @@ describe('HTML host for shared templates', () => {
 		slot.update(Promise.resolve('stale'))
 		slot.update(Promise.resolve('first'))
 		await Promise.resolve()
+		expect(el.textContent).toBe('')
+		await UpdateQueue.untilComplete()
 		expect(el.textContent).toBe('first')
 		slot.update(Promise.resolve(document.createElement('span')))
 		slot.beforeDisconnectCallback(0)
 		await Promise.resolve()
 		expect(el.textContent).toBe('first')
 		slot.afterConnectCallback(0)
+		expect(el.textContent).toBe('first')
+		await UpdateQueue.untilComplete()
 		expect(el.firstElementChild?.localName).toBe('span')
 		expect(el.textContent).toBe('')
 		slot.update(null)

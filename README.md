@@ -77,7 +77,7 @@ export class Checkbox extends Component {
 		```html
 		<lu:await ${AsyncContent}>DefaultContent</lu:await>
 		```
-		`AsyncContent` should resolve to any supported slot content. Access trackable properties before the first `await`.
+		`AsyncContent` should resolve to any supported slot content. Access trackable properties before the first `await`. An immediate resolution skips the fallback. Without a fallback, the slot keeps its previous content until the replacement resolves. A retained slot applies results on reconnection. An active rejection clears the slot and reports a warning. Resolved values and rejections are applied through `UpdateQueue` after earlier parent updates. Use `UpdateQueue.runUntilSettled()` to wait for a render and its outstanding promises.
 
 	- **DynamicComponent**: decide which component to render in runtime.
 		```html

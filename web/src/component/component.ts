@@ -278,7 +278,7 @@ export class Component<E = any> extends EventFirer<E & ComponentEvents> implemen
 		this.$stateMask |= contentSlotParam << 7
 
 		// Earlier than `onConnected` because may calls `untilUpdated()` there.
-		this.willUpdate()
+		UpdateQueue.enqueue(this)
 
 		// After binding `updated` because may bind more `updated` events in `onConnected`.
 		this.onConnected()

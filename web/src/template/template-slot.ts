@@ -34,7 +34,6 @@ export class TemplateSlot<T extends SlotContentType | null = SlotContentType | n
 	private hydrateNodes: ArrayLike<ChildNode> | undefined
 	private content: Template | Template[] | null = null
 	private request?: AwaitBlock<PrimitiveRenderResult>
-	private settled?: {value: PrimitiveRenderResult}
 	private listOperations?: TemplateListOperations<Template, CompiledTemplateResult>
 
 	constructor(
@@ -77,25 +76,23 @@ export class TemplateSlot<T extends SlotContentType | null = SlotContentType | n
 		this.pendingDisconnect = undefined
 		this.connectedState = PartConnectedState.Connected
 		this.request?.connect()
-		if (this.settled) {
-			let {value} = this.settled
-			this.settled = undefined
-			this.applyContent(value, this.identifyContentType(value))
-			return
-		}
 
-		// May haven't get updated.
 		if (!this.content) {
 			return
 		}
 
 		if (this.contentType === SlotContentType.TemplateResultList) {
-			for (let t of this.content as Template[]) {
-				t.afterConnectCallback(param)
-			}
+			this.connectList(param)
 		}
 		else if (this.contentType !== null) {
 			(this.content as Template).afterConnectCallback(param)
+		}
+	}
+
+	/** Connects the individual templates of a retained list. */
+	private connectList(param: PartCallbackParameterMask | 0) {
+		for (let template of this.content as Template[]) {
+			template.afterConnectCallback(param)
 		}
 	}
 
@@ -112,42 +109,45 @@ export class TemplateSlot<T extends SlotContentType | null = SlotContentType | n
 		if (this.contentType === SlotContentType.TemplateResult) {
 			promiseMay = (this.content as Template).beforeDisconnectCallback(param)
 		}
-		else if (this.contentType === SlotContentType.TemplateResultList
-			&& this.content	// Very rare situation disconnect before `<lu:for>` updated.
-		) {
-			let promises: Promise<void>[] = []
-			
-			for (let t of this.content as Template[]) {
-				let p = t.beforeDisconnectCallback(param)
-				if (p) {
-					promises.push(p)
-				}
-			}
-
-			if (promises.length > 0) {
-				promiseMay = Promise.all(promises) as Promise<any>
-			}
+		else if (this.contentType === SlotContentType.TemplateResultList && this.content) {
+			promiseMay = this.disconnectList(param)
 		}
-
-		this.pendingDisconnect = promiseMay || undefined
 
 		if (promiseMay) {
-			this.connectedState = PartConnectedState.Disconnecting
+			return this.waitForDisconnect(promiseMay)
+		}
 
-			// The slot may have reconnected and started another leave before this one settles.
-			let finish = () => {
-				if (this.pendingDisconnect === promiseMay) {
-					this.pendingDisconnect = undefined
-					this.connectedState = PartConnectedState.Disconnected
-				}
+		this.connectedState = PartConnectedState.Disconnected
+	}
+
+	/** Finishes only the current leave when a slot reconnects during a transition. */
+	private waitForDisconnect(promise: Promise<void>) {
+		this.pendingDisconnect = promise
+		this.connectedState = PartConnectedState.Disconnecting
+
+		let finish = () => {
+			if (this.pendingDisconnect === promise) {
+				this.pendingDisconnect = undefined
+				this.connectedState = PartConnectedState.Disconnected
 			}
+		}
 
-			promiseMay.then(finish, finish)
-			return promiseMay
+		promise.then(finish, finish)
+		return promise
+	}
+
+	/** Waits for every asynchronous leave in the current list. */
+	private disconnectList(param: PartCallbackParameterMask | 0) {
+		let promises: Promise<void>[] = []
+
+		for (let template of this.content as Template[]) {
+			let promise = template.beforeDisconnectCallback(param)
+			if (promise) {
+				promises.push(promise)
+			}
 		}
-		else {
-			this.connectedState = PartConnectedState.Disconnected
-		}
+
+		return promises.length ? Promise.all(promises) as Promise<any> : undefined
 	}
 
 	/** Whether has some real content rendered. */
@@ -163,7 +163,6 @@ export class TemplateSlot<T extends SlotContentType | null = SlotContentType | n
 		let type = value == null ? null : this.knownContentType ?? this.identifyContentType(value)
 		if (type !== SlotContentType.Promise) {
 			this.request?.dispose()
-			this.settled = undefined
 		}
 
 		this.applyContent(value, type)
@@ -194,27 +193,21 @@ export class TemplateSlot<T extends SlotContentType | null = SlotContentType | n
 			this.updateNode(value as ChildNode)
 		}
 		else if (newContentType === SlotContentType.Promise) {
-			this.updatePromise(value as Promise<PrimitiveRenderResult>)
+			this.updateAwait(value as Promise<PrimitiveRenderResult>)
 		}
 	}
 
-	/** Reuse the same request during hydration and ordinary rendering. */
-	private updatePromise(value: Promise<PrimitiveRenderResult>) {
-		this.request ??= new AwaitBlock<PrimitiveRenderResult>(result => {
-			if (this.connectedState === PartConnectedState.Connected) {
-				this.applyContent(result, this.identifyContentType(result))
+	/** Displays a deferred fallback and keeps the previous content when none is specified. */
+	updateAwait(promise: Promise<PrimitiveRenderResult>, pending: CompiledTemplateResult | null = null) {
+		this.request ??= new AwaitBlock<PrimitiveRenderResult>(
+			value => this.applyContent(value, this.identifyContentType(value)),
+			error => {
+				this.applyContent(null, null)
+				console.warn(error)
 			}
-			else {
-				this.settled = {value: result}
-			}
-		}, error => console.warn(error))
+		)
 
-		if (this.request.update(value)) {
-			this.settled = undefined
-			if (this.connectedState === PartConnectedState.Connected) {
-				this.request.connect()
-			}
-		}
+		this.request.render(promise, this.connectedState === PartConnectedState.Connected, pending ?? undefined)
 	}
 
 	/** 
@@ -239,7 +232,7 @@ export class TemplateSlot<T extends SlotContentType | null = SlotContentType | n
 			this.hydrateNodes = undefined
 		}
 		else if (newContentType === SlotContentType.Promise) {
-			this.updatePromise(value as Promise<PrimitiveRenderResult>)
+			this.updateAwait(value as Promise<PrimitiveRenderResult>)
 		}
 		else {
 			for (let i = this.hydrateNodes!.length - 1; i >= 0; i--) {
