@@ -234,7 +234,11 @@ export class Transition {
 	}
 
 	/** Wait for layout and ignore late results from cancelled transitions. */
-	private async prepareTransitions(phase: 'enter' | 'leave', result: TransitionResult, version: number) {
+	private async prepareTransitions(
+		phase: 'enter' | 'leave',
+		result: TransitionResult,
+		version: number
+	): Promise<boolean> {
 		await UpdateQueue.untilComplete()
 		if (version !== this.version) {
 			return false

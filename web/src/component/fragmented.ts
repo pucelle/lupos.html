@@ -13,7 +13,7 @@ export class Fragmented extends Component {
 	
 	renderFn!: () => RenderResult
 
-	protected override render() {
+	protected override render(): RenderResult {
 		return this.renderFn()
 	}
 }

@@ -47,7 +47,7 @@ export class HTMLLocator {
 	}
 
 	/** Returns a top-level node by its position in the fragment. */
-	childAt(index: number) {
+	childAt(index: number): ChildNode {
 		return this.el.content.childNodes[index]
 	}
 
@@ -58,7 +58,7 @@ export class HTMLLocator {
 	}
 
 	/** Indexes the comments while the fragment still contains the cloned nodes. */
-	private collectMarkers() {
+	private collectMarkers(): Map<string, Comment> {
 		let markers = new Map<string, Comment>()
 		let walker = document.createTreeWalker(this.el.content, NodeFilter.SHOW_COMMENT)
 		let node: Node | null
@@ -425,7 +425,7 @@ export class HydrateHTMLLocator {
 		return -1
 	}
 
-	childAt(index: number) {
+	childAt(index: number): ChildNode {
 		return this.hydratedNodes[index]
 	}
 

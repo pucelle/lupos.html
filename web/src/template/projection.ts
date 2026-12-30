@@ -34,7 +34,7 @@ export class HTMLProjection extends ProjectionPart<HTMLElement> {
 	}
 
 	/** Disconnects projected parts and waits for their transitions before the range is removed. */
-	protected disconnect(param: PartCallbackParameterMask | 0) {
+	protected disconnect(param: PartCallbackParameterMask | 0): Promise<void> | void {
 		return Template.disconnectParts(this.parts, param)
 	}
 }
@@ -61,7 +61,7 @@ class SlotOutlet implements Part {
 	}
 
 	/** Called before disconnection. Releases the placement only if this slot still owns it. */
-	beforeDisconnectCallback(param: PartCallbackParameterMask | 0) {
+	beforeDisconnectCallback(param: PartCallbackParameterMask | 0): Promise<void> | void {
 		return this.projection.release(param, this.slot)
 	}
 }

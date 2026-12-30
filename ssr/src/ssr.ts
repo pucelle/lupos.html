@@ -36,7 +36,7 @@ export class SSR {
 	}
 
 	/** Check whether need to flush styles. */
-	static get needsFlushStyles() {
+	static get needsFlushStyles(): boolean {
 		return needsFlushStyles
 	}
 
@@ -197,7 +197,7 @@ export class SSR {
 			root,
 			NodeFilter.SHOW_ELEMENT,
 			{
-				acceptNode(node: Element) {
+				acceptNode(node: Element): number {
 					return node.localName.includes('-') 
 						? NodeFilter.FILTER_ACCEPT 
 						: NodeFilter.FILTER_SKIP

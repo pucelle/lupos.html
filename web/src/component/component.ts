@@ -566,17 +566,17 @@ export class Component<E = any> extends EventFirer<E & ComponentEvents> implemen
 	 * If want to interpolate data before child component updated,
 	 * we would suggest using `whenUpdate(...)`.
 	 */
-	untilUpdated(this: Component<{}>): Promise<void> {
+	untilUpdated(this: Component<{}>) {
 		return promisify(this.whenUpdated, this)
 	}
 
 	/** Returns a promise which will be resolved after the component is next time connected. */
-	untilConnected(this: Component<{}>): Promise<void> {
+	untilConnected(this: Component<{}>) {
 		return promisify(this.whenConnected, this)
 	}
 
 	/** Returns a promise which will be resolved after the component is next time will disconnect. */
-	untilWillDisconnect(this: Component<{}>): Promise<void> {
+	untilWillDisconnect(this: Component<{}>) {
 		return promisify(this.whenWillDisconnect, this)
 	}
 

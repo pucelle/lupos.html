@@ -210,7 +210,7 @@ function bind(
 	scope: any,
 	modifiers?: EventModifiers.Names,
 	options?: EventOptionsMixed
-) {
+): boolean {
 	if (GestureEvents.hasType(type)) {
 		let settings = options as GestureEvents.Options | undefined
 		if (modifiers?.length) {

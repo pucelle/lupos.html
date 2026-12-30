@@ -52,7 +52,7 @@ export function deleteCrossFadeElementForPairOnly(key: any, el: Element) {
 }
 
 /** Get element for crossfade transition pair. */
-export function getCrossFadeElementForPhase(key: any, phase: 'enter' | 'leave' | 'any') {
+export function getCrossFadeElementForPhase(key: any, phase: 'enter' | 'leave' | 'any'): Element | undefined {
 	let els = CrossFadeElementMatchMap.get(key, phase)
 	if (!els) {
 		return undefined

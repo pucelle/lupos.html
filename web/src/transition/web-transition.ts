@@ -124,7 +124,7 @@ export class WebTransition extends EventFirer<WebTransitionEvents> {
 	 * Returns the current animated CSS values before a reversal cancels the player.
 	 * @internal
 	 */
-	$readFrame(properties: WebTransitionKeyFrame) {
+	$readFrame(properties: WebTransitionKeyFrame): WebTransitionKeyFrame {
 		let frame: Record<string, string> = {}
 		let style = getComputedStyle(this.el)
 

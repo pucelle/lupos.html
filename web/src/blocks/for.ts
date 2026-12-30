@@ -101,7 +101,7 @@ export class ForBlock<T = any> implements Updatable, Part {
 	}
 
 	/** Returns the existing list when only row values change. */
-	private reconcile(keys: unknown[], results: CompiledTemplateResult[]) {
+	private reconcile(keys: unknown[], results: CompiledTemplateResult[]): Template[] {
 		let current = this.rows
 		if (current.length === 0) {
 
@@ -167,7 +167,7 @@ export class ForBlock<T = any> implements Updatable, Part {
 	 * Places a row at its new boundary before reconnecting it,
 	 * even if it is still in the DOM from a pending leave.
 	 */
-	private placeRow(key: unknown, result: CompiledTemplateResult, before?: Template) {
+	private placeRow(key: unknown, result: CompiledTemplateResult, before?: Template): Template {
 		let position = before?.startInnerPosition ?? this.slot.endOuterPosition
 		let template = this.loop.takeLeaving(key, row => row.canUpdateBy(result))
 

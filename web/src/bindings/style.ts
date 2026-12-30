@@ -42,7 +42,7 @@ export class StyleBinding implements Binding {
 	}
 
 	/** Parse style string to object. */
-	protected parseStyleString(value: string) {
+	protected parseStyleString(value: string): Record<string, string> {
 		let o: Record<string, string> = {}
 
 		for (let item of value.split(/\s*;\s*/)) {

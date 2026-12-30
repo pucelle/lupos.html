@@ -64,7 +64,7 @@ class ToUpdateStyle implements Updatable {
 		}
 	}
 
-	private groupStyles() {
+	private groupStyles(): NamedStyle[] {
 		let group: NamedStyle[] = []
 		let latestStringGroup: NamedStyle | null = null
 

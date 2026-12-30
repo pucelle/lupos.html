@@ -155,7 +155,7 @@ export function addHydrationGates(...gates: Promise<any>[]) {
 	for (let gate of gates) {
 		hydrationGates.add(gate)
 
-		let remove = () => hydrationGates.delete(gate)
+		let remove = (): boolean => hydrationGates.delete(gate)
 		gate.then(remove, remove)
 	}
 }

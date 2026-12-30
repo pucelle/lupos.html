@@ -109,7 +109,7 @@ export class TemplateSlot<T extends SlotContentType | null = SlotContentType | n
 	}
 
 	/** Waits for every asynchronous leave in the current list. */
-	private disconnectList(param: PartCallbackParameterMask | 0) {
+	private disconnectList(param: PartCallbackParameterMask | 0): Promise<void> | undefined {
 		let first: Promise<void> | undefined
 		let pending: Promise<void>[] | undefined
 
@@ -309,7 +309,7 @@ export class TemplateSlot<T extends SlotContentType | null = SlotContentType | n
 	 * Inserts missing entries and removes any unused nodes.
 	 * @internal
 	 */
-	$hydrateTemplateResultList(results: CompiledTemplateResult[], nodes: ArrayLike<ChildNode>) {
+	$hydrateTemplateResultList(results: CompiledTemplateResult[], nodes: ArrayLike<ChildNode>): Template[] {
 		let content: Template[] = []
 		let splitter = new HydrateNodesSplitter(nodes)
 
