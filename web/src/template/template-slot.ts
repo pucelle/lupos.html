@@ -5,36 +5,38 @@ import {NodeTemplateMaker, TextTemplateMaker} from './template-makers'
 import {TemplateMaker} from './template-maker'
 import {HydrateNodesSplitter} from './hydration-splitter'
 import {PrimitiveRenderResult} from '../component'
-import {AwaitBlock, IN_DEV, SlotContentType, TemplateListOperations, updateTemplateResultList, Part, PartCallbackParameterMask, PartConnectedState} from 'lupos'
+import {AwaitBlock, DIRECT_PART_CHANGE, IN_DEV, SlotContentType, TemplateListOperations, updateTemplateResultList, Part, PartCallbackParameterMask, PartConnectedState} from 'lupos'
 
 
-/** 
- * A `TemplateSlot` locate a slot position `>${...}<` inside a template  literal,
- * it helps to update content of the slot.
- * Must know the content type of slot, otherwise use `DynamicTypedTemplateSlot`.
- * Note `hydrateNodes` should have at least one element if provided.
- */
+/** Represents a dynamic DOM range with an optional content type supplied by the compiler. */
 export class TemplateSlot<T extends SlotContentType | null = SlotContentType | null> implements Part {
 
-	/** 
-	 * Indicates whether connected to document.
-	 * Can also avoid calls content connect actions twice in update logic and connect callback.
-	 */
+	/** The connection state shared by the slot's active templates. */
 	connectedState: PartConnectedState = PartConnectedState.Disconnected
 
 	/** The pending leave for the current disconnection. Reconnecting invalidates it. */
 	private pendingDisconnect?: Promise<void>
 
-	/** End outer position, indicates where to put new content. */
+	/** The boundary immediately after the slot's DOM range. */
 	readonly endOuterPosition: SlotPosition<SlotEndOuterPositionType>
 
 	/** A promise's resolved content can have a different type from its compiler hint. */
 	private contentType: SlotContentType | null = null
+
+	/** The compiler's hint for synchronous values. */
 	readonly knownContentType: T | null
+
+	/** The initial DOM nodes available for hydration. */
 	private hydrateNodes: ArrayLike<ChildNode> | undefined
+
+	/** The currently displayed template or list. */
 	private content: Template | Template[] | null = null
-	private request?: AwaitBlock<PrimitiveRenderResult>
-	private listOperations?: TemplateListOperations<Template, CompiledTemplateResult>
+
+	/** The pending promise handler, allocated on the first asynchronous value. */
+	declare private request?: AwaitBlock<PrimitiveRenderResult>
+
+	/** The replacement callbacks shared by successive list updates. */
+	declare private listOperations?: TemplateListOperations<Template, CompiledTemplateResult>
 
 	constructor(
 		endOuterPosition: SlotPosition<SlotEndOuterPositionType>,
@@ -46,28 +48,19 @@ export class TemplateSlot<T extends SlotContentType | null = SlotContentType | n
 		this.hydrateNodes = hydrateNodes
 	}
 
-	/** Make a template, and use current hydrate nodes if possible. */
+	/** Creates a template using this slot's hydration nodes once. */
 	makeTemplate(maker: TemplateMaker, context: any): Template {
-		let template = maker.make(context, this.hydrateNodes)
-
-		if (this.hydrateNodes) {
-			this.hydrateNodes = undefined
-		}
-
-		return template
+		return maker.make(context, this.takeHydrateNodes())
 	}
 
-	/** If have hydrate nodes, take control of it. */
+	/** Transfers the initial DOM nodes to the owner of the first render. */
 	takeHydrateNodes(): ArrayLike<ChildNode> | undefined {
-		if (this.hydrateNodes) {
-			let hydrateNodes = this.hydrateNodes
-			this.hydrateNodes = undefined
-			return hydrateNodes
-		}
-
-		return undefined
+		let nodes = this.hydrateNodes
+		this.hydrateNodes = undefined
+		return nodes
 	}
 
+	/** Connects the retained content and resumes any pending request. */
 	afterConnectCallback(param: PartCallbackParameterMask | 0) {
 		if (this.connectedState === PartConnectedState.Connected) {
 			return
@@ -84,37 +77,44 @@ export class TemplateSlot<T extends SlotContentType | null = SlotContentType | n
 		if (this.contentType === SlotContentType.TemplateResultList) {
 			this.connectList(param)
 		}
-		else if (this.contentType !== null) {
+		else if (this.contentType === SlotContentType.TemplateResult) {
 			(this.content as Template).afterConnectCallback(param)
 		}
 	}
 
-	/** Connects the individual templates of a retained list. */
-	private connectList(param: PartCallbackParameterMask | 0) {
-		for (let template of this.content as Template[]) {
-			template.afterConnectCallback(param)
+	/** Connects new or moved entries until a callback disconnects the slot. */
+	private connectList(param: PartCallbackParameterMask | 0, previous?: Template[] | null) {
+		let list = this.content as Template[]
+
+		for (let i = 0; i < list.length; i++) {
+			if (this.connectedState !== PartConnectedState.Connected) {
+				break
+			}
+
+			if (list[i] !== previous?.[i]) {
+				list[i].afterConnectCallback(param)
+			}
 		}
 	}
 
+	/** Disconnects templates and tracks the current leave across reconnections. */
 	beforeDisconnectCallback(param: PartCallbackParameterMask | 0): Promise<void> | void {
-		
-		// Already disconnected.
 		if (this.connectedState === PartConnectedState.Disconnected) {
 			return
 		}
 
 		this.request?.disconnect()
-		let promiseMay: Promise<void> | void = undefined
+		let pending: Promise<void> | void = undefined
 
 		if (this.contentType === SlotContentType.TemplateResult) {
-			promiseMay = (this.content as Template).beforeDisconnectCallback(param)
+			pending = (this.content as Template).beforeDisconnectCallback(param)
 		}
 		else if (this.contentType === SlotContentType.TemplateResultList && this.content) {
-			promiseMay = this.disconnectList(param)
+			pending = this.disconnectList(param)
 		}
 
-		if (promiseMay) {
-			return this.waitForDisconnect(promiseMay)
+		if (pending) {
+			return this.waitForDisconnect(pending)
 		}
 
 		this.connectedState = PartConnectedState.Disconnected
@@ -138,27 +138,30 @@ export class TemplateSlot<T extends SlotContentType | null = SlotContentType | n
 
 	/** Waits for every asynchronous leave in the current list. */
 	private disconnectList(param: PartCallbackParameterMask | 0) {
-		let promises: Promise<void>[] = []
+		let first: Promise<void> | undefined
+		let pending: Promise<void>[] | undefined
 
 		for (let template of this.content as Template[]) {
 			let promise = template.beforeDisconnectCallback(param)
 			if (promise) {
-				promises.push(promise)
+				if (first) {
+					(pending ??= [first]).push(promise)
+				}
+				else {
+					first = promise
+				}
 			}
 		}
 
-		return promises.length ? Promise.all(promises) as Promise<any> : undefined
+		return pending ? Promise.all(pending).then(() => {}) : first
 	}
 
-	/** Whether has some real content rendered. */
+	/** Whether the slot has rendered content. */
 	hasContent(): boolean {
 		return this.content !== null
 	}
 
-	/** 
-	 * Update by value parameter after known it's type.
-	 * Note value must be strictly of the content type specified.
-	 */
+	/** Updates the slot using the compiler hint or the supplied value's type. */
 	update(value: unknown) {
 		let type = value == null ? null : this.knownContentType ?? this.identifyContentType(value)
 		if (type !== SlotContentType.Promise) {
@@ -168,7 +171,7 @@ export class TemplateSlot<T extends SlotContentType | null = SlotContentType | n
 		this.applyContent(value, type)
 	}
 
-	/** Retain the previous nodes until their replacement promise settles. */
+	/** Retains the previous nodes until their replacement promise settles. */
 	private applyContent(value: unknown, newContentType: SlotContentType | null) {
 		if (newContentType !== SlotContentType.Promise && newContentType !== this.contentType) {
 			this.clearContent()
@@ -210,40 +213,40 @@ export class TemplateSlot<T extends SlotContentType | null = SlotContentType | n
 		this.request.render(promise, this.connectedState === PartConnectedState.Connected, pending ?? undefined)
 	}
 
-	/** 
-	 * Hydrate by value parameter after known it's type.
-	 * Note value must be strictly of the content type specified.
-	 */
+	/** Reuses the initial DOM nodes when the first synchronous content is available. */
 	hydrate(value: unknown, newContentType: SlotContentType | null) {
+		if (newContentType === SlotContentType.Promise) {
+			this.updateAwait(value as Promise<PrimitiveRenderResult>)
+			return
+		}
+
+		let nodes = this.takeHydrateNodes()!
+
 		if (newContentType === SlotContentType.TemplateResult) {
-			this.hydrateTemplateResult(value as CompiledTemplateResult)
-			this.hydrateNodes = undefined
+			let result = value as CompiledTemplateResult
+			let template = result.maker.make(result.context, nodes)
+			template.hydrateNodesBefore(this.endOuterPosition)
+			this.content = template
+			this.updateTemplate(template, result.values)
 		}
 		else if (newContentType === SlotContentType.TemplateResultList) {
-			this.hydrateTemplateResultList(value as CompiledTemplateResult[])
-			this.hydrateNodes = undefined
+			this.$hydrateTemplateResultList(value as CompiledTemplateResult[], nodes)
 		}
 		else if (newContentType === SlotContentType.Text) {
-			this.hydrateText(value)
-			this.hydrateNodes = undefined
-		}
-		else if (newContentType === SlotContentType.Node) {
-			this.hydrateNode(value as ChildNode)
-			this.hydrateNodes = undefined
-		}
-		else if (newContentType === SlotContentType.Promise) {
-			this.updateAwait(value as Promise<PrimitiveRenderResult>)
+			this.updateText(value, nodes)
 		}
 		else {
-			for (let i = this.hydrateNodes!.length - 1; i >= 0; i--) {
-				this.hydrateNodes![i].remove()
+			for (let i = nodes.length - 1; i >= 0; i--) {
+				nodes[i].remove()
 			}
-			
-			this.hydrateNodes = undefined
+
+			if (newContentType === SlotContentType.Node) {
+				this.updateNode(value as ChildNode)
+			}
 		}
 	}
 
-	/** Identify content type by value. */
+	/** Returns the content type of a value without a compiler hint. */
 	private identifyContentType(value: unknown): SlotContentType | null {
 		if (value === null || value === undefined) {
 			return null
@@ -265,234 +268,161 @@ export class TemplateSlot<T extends SlotContentType | null = SlotContentType | n
 		}
 	}
 
-	/** 
-	 * Clear current content, reset content and content type.
-	 * When new content type is promise, persist old contents with
-	 * only disconnecting them.
-	 */
+	/** Removes the active content when the slot changes type. */
 	private clearContent() {
-		if (!this.content) {
-			return
-		}
-
-		if (this.contentType === SlotContentType.TemplateResult
-			|| this.contentType === SlotContentType.Text
-			|| this.contentType === SlotContentType.Node
-		) {
-			this.removeTemplate(this.content as Template)
-		}
-		else if (this.contentType === SlotContentType.TemplateResultList) {
-			let ts = this.content as Template[]
-
-			for (let i = 0; i < ts.length; i++) {
-				let t = ts[i]
-				this.removeTemplate(t)
+		if (Array.isArray(this.content)) {
+			for (let template of this.content) {
+				template.$recycleNodes()
 			}
+		}
+		else if (this.content) {
+			this.content.$recycleNodes()
 		}
 
 		this.content = null
 		this.contentType = null
 	}
 
-	/** Update from a template result. */
-	private updateTemplateResult(tr: CompiledTemplateResult) {
-		let oldT = this.content as Template | null
-		if (oldT && oldT.canUpdateBy(tr)) {
-			oldT.update(tr.values)
+	/** Reuses the instance when the template site and receiver match. */
+	private updateTemplateResult(result: CompiledTemplateResult) {
+		let current = this.content as Template | null
+		if (current?.canUpdateBy(result)) {
+			current.update(result.values)
 		}
 		else {
-			if (oldT) {
-				this.removeTemplate(oldT)
-			}
-
-			let newT = tr.maker.make(tr.context)
-			newT.insertNodesBefore(this.endOuterPosition)
-			newT.update(tr.values)
-
-			if (this.connectedState === PartConnectedState.Connected) {
-				newT.afterConnectCallback(PartCallbackParameterMask.FromOwnStateChange | PartCallbackParameterMask.AsDirectNode)
-			}
-			
-			this.content = newT
+			this.updateExternalTemplate(result.maker.make(result.context), result.values)
 		}
 	}
 
-	/** Hydrate from a template result. */
-	private hydrateTemplateResult(tr: CompiledTemplateResult) {
-		let newT = tr.maker.make(tr.context, this.hydrateNodes!)
-		newT.hydrateNodesBefore(this.endOuterPosition)
-		newT.update(tr.values)
-
-		if (this.connectedState === PartConnectedState.Connected) {
-			newT.afterConnectCallback(PartCallbackParameterMask.FromOwnStateChange | PartCallbackParameterMask.AsDirectNode)
-		}
-		
-		this.content = newT
-	}
-
-	/** Update from a template result list. */
-	private updateTemplateResultList(trs: CompiledTemplateResult[]) {
-		if (IN_DEV && trs.some(result => !(result instanceof CompiledTemplateResult))) {
+	/** Updates a positional list and connects replacements after the list is complete. */
+	private updateTemplateResultList(results: CompiledTemplateResult[]) {
+		if (IN_DEV && results.some(result => !(result instanceof CompiledTemplateResult))) {
 			throw new Error('List content must contain only TemplateResult instances.')
 		}
 
 		this.listOperations ??= {
 			replace: (result, _old, before) => {
 				let template = result.maker.make(result.context)
-				this.insertTemplate(template, before ?? null)
+				template.insertNodesBefore(before?.startInnerPosition ?? this.endOuterPosition)
 
 				try {
 					template.update(result.values)
-					if (this.connectedState === PartConnectedState.Connected) {
-						template.afterConnectCallback(PartCallbackParameterMask.FromOwnStateChange | PartCallbackParameterMask.AsDirectNode)
-					}
 				}
 				catch (error) {
-					this.removeTemplate(template)
+					template.$recycleNodes()
 					throw error
 				}
 				return template
 			},
-			remove: template => this.removeTemplate(template),
+			remove: template => template.$recycleNodes(),
 		}
 
-		this.content = updateTemplateResultList(this.content as Template[] ?? [], trs, this.listOperations)
+		let list = updateTemplateResultList(this.content as Template[] ?? [], results, this.listOperations)
+		if (list !== this.content) {
+			this.updateExternalTemplateList(list, true)
+		}
 	}
 
-	/** Update from a template result list. */
-	private hydrateTemplateResultList(results: CompiledTemplateResult[]) {
+	/**
+	 * Matches a positional or keyed list to its server-rendered nodes.
+	 * Inserts missing entries and removes any unused nodes.
+	 * @internal
+	 */
+	$hydrateTemplateResultList(results: CompiledTemplateResult[], nodes: ArrayLike<ChildNode>) {
 		let content: Template[] = []
-		let splitter = new HydrateNodesSplitter(this.hydrateNodes!)
+		let splitter = new HydrateNodesSplitter(nodes)
 
-		// Update shared part.
-		for (let i = 0; i < results.length; i++) {
-			let result = results[i]
-			let nodes = splitter.split(result)
-			let newT = result.maker.make(result.context, nodes)
+		for (let result of results) {
+			let existing = splitter.split(result)
+			let template = result.maker.make(result.context, existing)
 
-			if (nodes) {
-				newT.hydrateNodesBefore(this.endOuterPosition)
+			if (existing) {
+				template.hydrateNodesBefore(this.endOuterPosition)
 			}
 			else {
-				this.insertTemplate(newT, null)
+				template.insertNodesBefore(this.endOuterPosition)
 			}
 
-			newT.update(result.values)
-
-			if (this.connectedState === PartConnectedState.Connected) {
-				newT.afterConnectCallback(PartCallbackParameterMask.FromOwnStateChange | PartCallbackParameterMask.AsDirectNode)
-			}
-
-			content[i] = newT
+			template.update(result.values)
+			content.push(template)
 		}
 
 		splitter.clear()
-		this.content = content
+		this.updateExternalTemplateList(content, true)
+		return content
 	}
 
-	/** Insert a template before another one, or before slot end position. */
-	private insertTemplate(t: Template, nextT: Template | null) {
-		let position = nextT?.startInnerPosition ?? this.endOuterPosition
-		t.insertNodesBefore(position)
-	}
+	/** Applies the initial inputs before connecting a newly placed template. */
+	private updateTemplate(template: Template, values: any[]) {
+		template.update(values)
 
-	/** Remove a template. */
-	private removeTemplate(t: Template) {
-		t.recycleNodes()
-	}
-
-	/** Update from a text-like value. */
-	private updateText(value: unknown) {
-		let text = value === null || value === undefined ? '' : String(value)
-		let t = this.content as Template<[string]> | null
-
-		if (!t) {
-			t = TextTemplateMaker.make(null)
-			t.insertNodesBefore(this.endOuterPosition)
+		if (this.connectedState === PartConnectedState.Connected) {
+			template.afterConnectCallback(DIRECT_PART_CHANGE)
 		}
-
-		t.update([text])
-		this.content = t as Template<string[]>
 	}
 
-	/** Hydrate from a text-like value. */
-	private hydrateText(value: unknown) {
-		let text = value === null || value === undefined ? '' : String(value)
-		let t = TextTemplateMaker.make(null, this.hydrateNodes!) as Template<string[]>
+	/** Reuses a text node for successive scalar values. */
+	private updateText(value: unknown, nodes?: ArrayLike<ChildNode>) {
+		let template = this.content as Template<string[]> | null
+		if (!template) {
+			template = TextTemplateMaker.make(null, nodes)
 
-		t.hydrateNodesBefore(this.endOuterPosition)
-		t.update([text])
-
-		this.content = t
-	}
-
-	/** Update from a node. */
-	private updateNode(node: ChildNode | null) {
-		let t = this.content as Template<ChildNode[]> | null
-
-		if (node) {
-			if (!t) {
-				t = this.content = NodeTemplateMaker.make(null)
-				t.insertNodesBefore(this.endOuterPosition)
+			if (nodes) {
+				template.hydrateNodesBefore(this.endOuterPosition)
+			}
+			else {
+				template.insertNodesBefore(this.endOuterPosition)
 			}
 
-			t.update([node])
+			this.content = template
+		}
+
+		template.update([String(value)])
+	}
+
+	/** Places a caller-supplied node at the slot's boundary. */
+	private updateNode(node: ChildNode) {
+		let template = this.content as Template<ChildNode[]> | null
+		if (!template) {
+			template = this.content = NodeTemplateMaker.make(null)
+			template.insertNodesBefore(this.endOuterPosition)
+		}
+
+		template.update([node])
+	}
+
+	/** Displays a template owned by a cached block or a dynamic component. */
+	updateExternalTemplate(template: Template | null, values: any[]) {
+		let current = this.content as Template | null
+		if (current === template) {
+			template?.update(values)
 		}
 		else {
-			if (t) {
-				t.update([])
+			if (current) {
+				current.$recycleNodes()
+			}
+
+			this.contentType = template ? SlotContentType.TemplateResult : null
+			this.content = template
+			
+			if (template) {
+				template.insertNodesBefore(this.endOuterPosition)
+				this.updateTemplate(template, values)
 			}
 		}
 	}
 
-	/** Hydrate from a node. */
-	private hydrateNode(node: ChildNode | null) {
-		for (let i = this.hydrateNodes!.length - 1; i >= 0; i--) {
-			this.hydrateNodes![i].remove()
-		}
-		
-		this.updateNode(node)
-	}
-
-	/** 
-	 * Update external template manually without comparing template maker.
-	 * Use this when template is been managed and cached outside.
-	 * Note it will still connect target template if needed.
+	/**
+	 * Publishes the complete list before any callback can disconnect it.
+	 * External callers may supply entries that are already connected.
 	 */
-	updateExternalTemplate(newT: Template | null, values: any[]) {
-		let oldT = this.content as Template | null
-
-		if (oldT === newT) {
-			if (newT) {
-				newT.update(values)
-			}
-		}
-		else {
-			if (oldT) {
-				this.removeTemplate(oldT)
-			}
-
-			if (newT) {
-				newT.insertNodesBefore(this.endOuterPosition)
-				newT.update(values!)
-
-				if (this.connectedState === PartConnectedState.Connected) {
-					newT.afterConnectCallback(PartCallbackParameterMask.FromOwnStateChange | PartCallbackParameterMask.AsDirectNode)
-				}
-			}
-
-			this.contentType = newT ? SlotContentType.TemplateResult : null
-			this.content = newT
-		}
-	}
-
-	/** 
-	 * Update external template list manually without comparing template maker.
-	 * Use this when template list is been managed and cached outside.
-	 * Note it will not connect target template list.
-	 */
-	updateExternalTemplateList(list: Template[]) {
+	updateExternalTemplateList(list: Template[], connect = false) {
+		let previous = this.content as Template[] | null
 		this.contentType = SlotContentType.TemplateResultList
 		this.content = list
+
+		if (connect && this.connectedState === PartConnectedState.Connected) {
+			this.connectList(DIRECT_PART_CHANGE, previous)
+		}
 	}
 }

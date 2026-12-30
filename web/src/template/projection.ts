@@ -2,7 +2,7 @@ import {FlatTemplateParts, Part, PartCallbackParameterMask, ProjectionPart, Temp
 import type {ProjectionRange} from './projection-range'
 
 
-/** Manages the projection contents within `<slot>`. */
+/** Represents the lifecycle of a projected DOM range. */
 export class HTMLProjection extends ProjectionPart<HTMLElement> {
 
 	/**
@@ -40,7 +40,7 @@ export class HTMLProjection extends ProjectionPart<HTMLElement> {
 }
 
 
-/** A `<slot>` receiver to receive projection contents. */
+/** Represents A `<slot>` receiver that hosts a projected DOM range. */
 class SlotOutlet implements Part {
 
 	/** The caller's projection that owns the range. */

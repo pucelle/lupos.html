@@ -46,8 +46,8 @@ export class SlotPosition<T = SlotPositionType> {
 		}
 	}
 
-	/** Insert nodes before current position. */
-	insertNodesBefore(...newNodes: ChildNode[]) {
+	/** Inserts nodes or a whole template fragment before this boundary. */
+	insertNodesBefore(...newNodes: (ChildNode | DocumentFragment)[]) {
 		if (this.type === SlotPositionType.Before) {
 			let node = this.marker as ChildNode
 			node.before(...newNodes)

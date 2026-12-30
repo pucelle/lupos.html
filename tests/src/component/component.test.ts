@@ -30,6 +30,80 @@ describe('Test Component', () => {
 		component.remove()
 	})
 
+	it('only announces the connection that survives a restart in onConnected', async () => {
+		class Restart extends lupos.Component {
+
+			/** Restarts the first connection before the initial render. */
+			protected onConnected() {
+				super.onConnected()
+
+				if (restart) {
+					restart = false
+					this.remove()
+					this.appendTo(document.body)
+				}
+			}
+		}
+
+		let restart = true
+		let component = new Restart()
+		let connected = vi.fn()
+		component.on('connected', connected)
+		component.appendTo(document.body)
+		await UpdateQueue.untilComplete()
+
+		expect(connected).toHaveBeenCalledOnce()
+		component.remove()
+	})
+
+	it('defers updated and ready when a child removes the host during connection', async () => {
+		let ready = vi.fn()
+		let updated = vi.fn()
+		let interrupt = true
+
+		class Child extends lupos.Component {
+
+			/** Interrupts the first connection of the parent. */
+			protected onConnected() {
+				super.onConnected()
+
+				if (interrupt) {
+					interrupt = false
+					parent.remove()
+				}
+			}
+		}
+
+		class Parent extends lupos.Component {
+
+			/** Renders a child that can remove its parent. */
+			protected render() {
+				return lupos.html`<Child />`
+			}
+
+			/** Records the first completed render. */
+			protected onReady() {
+				ready()
+			}
+		}
+
+		let parent = new Parent()
+		parent.on('updated', updated)
+		parent.appendTo(document.body)
+		await UpdateQueue.untilComplete()
+
+		expect(parent.connected).toBe(false)
+		expect(updated).not.toHaveBeenCalled()
+		expect(ready).not.toHaveBeenCalled()
+
+		parent.appendTo(document.body)
+		await UpdateQueue.untilComplete()
+		expect(updated).toHaveBeenCalledOnce()
+		expect(ready).toHaveBeenCalledOnce()
+		expect(Child.from(parent.el.firstElementChild!)?.connected).toBe(true)
+		parent.remove()
+	})
+
 	it('hydrates from a non-first child node', () => {
 		class Test extends lupos.Component {
 			getHydrateNodes(fromNode: ChildNode) {

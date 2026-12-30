@@ -1,24 +1,26 @@
 import {DIRECT_PART_CHANGE, EditType, ForBlock as SharedForBlock, ForBlockKey, ForBlockRenderFn, untrack, Updatable, UpdateQueue, getIncrementalId, Part, PartCallbackParameterMask, PartConnectedState} from 'lupos'
-import {CompiledTemplateResult, HydrateNodesSplitter, Template, TemplateSlot} from '../template'
+import {CompiledTemplateResult, Template, TemplateSlot} from '../template'
 
 
-/** 
- * Make it by compiling:
- * 
- * ```html
- * 	<lu:for ${...}>${(item) => html`
- * 		...
- * 	`}</lu:for>
- * ```
- */
+/** Represents the DOM rows rendered by a `<lu:for>` block. */
 export class ForBlock<T = any> implements Updatable, Part {
 
+	/** The update order within the shared queue. */
 	readonly iid: number = getIncrementalId()
+
+	/** The slot that owns the connection state of the rows. */
 	readonly slot: TemplateSlot
+
+	/** The optional rendering context exposed to callers. */
 	readonly context: any
 
-	private connected: boolean = false
+	/** Whether data changes can enqueue this block. */
+	private connected = false
+
+	/** The server-rendered nodes reserved for the first update. */
 	private hydrateNodes: ArrayLike<ChildNode> | undefined
+
+	/** The rows in their current DOM order. */
 	private templates: Template[] = []
 
 	/** The HTML part remains the only queue and dependency owner. */
@@ -29,7 +31,7 @@ export class ForBlock<T = any> implements Updatable, Part {
 		this.hydrateNodes = this.slot.takeHydrateNodes()
 	}
 
-	/** Update render function. */
+	/** Updates the renderer for individual rows. */
 	updateRenderFn(renderFn: ForBlockRenderFn<T, CompiledTemplateResult>) {
 		this.loop.updateRenderFn(renderFn)
 	}
@@ -39,6 +41,7 @@ export class ForBlock<T = any> implements Updatable, Part {
 		this.loop.updateKey(key)
 	}
 
+	/** Resumes updates when the owning template connects. */
 	afterConnectCallback(_param: PartCallbackParameterMask | 0) {
 		if (!this.connected) {
 			this.connected = true
@@ -46,17 +49,15 @@ export class ForBlock<T = any> implements Updatable, Part {
 		}
 	}
 
+	/** Stops tracking data while the slot disconnects the rows. */
 	beforeDisconnectCallback(_param: PartCallbackParameterMask | 0) {
-		
-		// The bound slot will help to manage all the contents,
-		// here we have the only need to manage tracking state.
 		if (this.connected) {
 			this.connected = false
 			untrack(this)
 		}
 	}
 
-	/** Update data items. */
+	/** Captures the input for the next update. */
 	updateData(data: Iterable<T>) {
 		this.loop.updateData(data)
 	}
@@ -68,6 +69,7 @@ export class ForBlock<T = any> implements Updatable, Part {
 		}
 	}
 
+	/** Renders a snapshot before modifying the current rows or their keys. */
 	update() {
 		if (!this.connected || this.slot.connectedState !== PartConnectedState.Connected) {
 			return
@@ -82,102 +84,83 @@ export class ForBlock<T = any> implements Updatable, Part {
 			return
 		}
 
-		let {keys, results: newResults} = rendered
-
+		let {keys, results} = rendered
 		if (this.hydrateNodes) {
-			this.hydrateData(newResults)
-			this.loop.commit(keys)
-			return
+			this.templates = this.slot.$hydrateTemplateResultList(results, this.hydrateNodes)
+			this.hydrateNodes = undefined
+		}
+		else {
+			let next = this.reconcile(keys, results)
+			if (next !== this.templates) {
+				this.templates = next
+				this.slot.updateExternalTemplateList(next, true)
+			}
 		}
 
-		let oldTs = this.templates
-		let editRecord = this.loop.getEdits(keys)
+		this.loop.commit(keys)
+	}
 
-		if (!editRecord) {
-			for (let i = 0; i < newResults.length; i++) {
-				let old = oldTs[i]
-				let result = newResults[i]
-				
+	/** Returns the existing list when only row values change. */
+	private reconcile(keys: unknown[], results: CompiledTemplateResult[]) {
+		let current = this.templates
+		if (current.length === 0) {
+
+			// Returning rows can still be in the DOM while their leave is pending.
+			return results.length ? results.map((result, i) => this.placeTemplate(keys[i], result)) : current
+		}
+
+		let edits = this.loop.getEdits(keys)
+		if (!edits) {
+			let next = current
+			for (let i = 0; i < results.length; i++) {
+				let old = current[i]
+				let result = results[i]
 				if (old.canUpdateBy(result)) {
 					old.update(result.values)
 				}
 				else {
-					oldTs[i] = this.placeTemplate(keys[i], result, old)
+					if (next === current) {
+						next = current.slice()
+					}
+
+					next[i] = this.placeTemplate(keys[i], result, old)
 					this.releaseTemplate(i, old)
 				}
 			}
-			this.loop.commit(keys)
 
-			return
+			return next
 		}
 
-		this.templates = []
-
-		for (let {type, insertIndex, fromIndex, toIndex} of editRecord) {
-			let old = oldTs[fromIndex]
+		let next: Template[] = []
+		for (let {type, insertIndex, fromIndex, toIndex} of edits) {
+			let old = current[fromIndex]
 
 			if (type === EditType.Delete) {
 				this.releaseTemplate(fromIndex, old)
 				continue
 			}
 
-			let result = newResults[toIndex]
+			let result = results[toIndex]
 			let stable = type === EditType.Leave || type === EditType.LeaveModify
-			let before = stable ? old : oldTs[insertIndex]
+			let before = stable ? old : current[insertIndex]
 
 			if (old?.canUpdateBy(result)) {
-				if (stable) {
-					old.update(result.values)
-				}
-				else {
+				if (!stable) {
 					old.moveNodesBefore(before?.startInnerPosition ?? this.slot.endOuterPosition)
-					this.updateTemplate(old, result)
 				}
-				this.templates.push(old)
+
+				old.update(result.values)
+				next.push(old)
 			}
 			else {
-				this.templates.push(this.placeTemplate(keys[toIndex], result, before))
+				next.push(this.placeTemplate(keys[toIndex], result, before))
 				if (old) {
 					this.releaseTemplate(fromIndex, old)
 				}
 			}
 		}
 
-		this.slot.updateExternalTemplateList(this.templates)
-		this.loop.commit(keys)
-	}
-
-	/** Hydrate data items. */
-	private hydrateData(newResults: CompiledTemplateResult[]) {
-		let splitter = new HydrateNodesSplitter(this.hydrateNodes!)
-	
-		this.templates = []
-
-		for (let index = 0; index < newResults.length; index++) {
-			let result = newResults[index]
-			let nodes = splitter.split(result)
-			let newT = result.maker.make(result.context, nodes)
-
-			if (nodes) {
-				newT.hydrateNodesBefore(this.slot.endOuterPosition)
-			}
-			else {
-				newT.insertNodesBefore(this.slot.endOuterPosition)
-			}
-
-			newT.update(result.values)
-
-			if (this.slot.connectedState === PartConnectedState.Connected) {
-				newT.afterConnectCallback(DIRECT_PART_CHANGE)
-			}
-			
-			this.templates.push(newT)
-		}
-
-		splitter.clear()
-		this.slot.updateExternalTemplateList(this.templates)
-
-		this.hydrateNodes = undefined
+		return next
 	}
 
 	/**
@@ -196,16 +179,8 @@ export class ForBlock<T = any> implements Updatable, Part {
 			template.insertNodesBefore(position)
 		}
 
-		this.updateTemplate(template, result)
+		template.update(result.values)
 		return template
-	}
-
-	/** A moved row may have been disconnected while changing position. */
-	private updateTemplate(t: Template, result: CompiledTemplateResult) {
-		t.update(result.values)
-		if (this.slot.connectedState === PartConnectedState.Connected) {
-			t.afterConnectCallback(DIRECT_PART_CHANGE)
-		}
 	}
 
 	/** Recycles a row's DOM range only if the row stays absent throughout its leave. */

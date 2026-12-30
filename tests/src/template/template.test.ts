@@ -4,6 +4,24 @@ import {describe, it, expect, vi} from 'vitest'
 
 describe('Test Template', () => {
 
+	it('scans a fresh fragment only on its first marker lookup', () => {
+		let walker = vi.spyOn(document, 'createTreeWalker')
+
+		try {
+			let maker = new lupos.HTMLMaker('<!--outer--><span><!--inner--></span>')
+			let locator = maker.make(undefined)
+			let span = locator.childAt(1)
+
+			expect(walker).not.toHaveBeenCalled()
+			expect(locator.getMarker('inner')).toBe(span.firstChild)
+			expect(locator.getMarker('outer')).toBe(locator.childAt(0))
+			expect(walker).toHaveBeenCalledOnce()
+		}
+		finally {
+			walker.mockRestore()
+		}
+	})
+
 	it('uses native moves within one parent and falls back across parents or without support', () => {
 		let container = document.createElement('div')
 		let marker = document.createComment('end')
@@ -34,6 +52,31 @@ describe('Test Template', () => {
 		Object.defineProperty(container, 'moveBefore', {value: undefined})
 		row.moveNodesBefore(end)
 		expect(container.lastChild).toBe(input)
+	})
+
+	it('recycles a single root directly and respects a range that grows before removal', async () => {
+		let result = lupos.html`<span>A</span>` as unknown as lupos.CompiledTemplateResult
+		let template = result.maker.make(null)
+		let host = document.createElement('div')
+		let tail = document.createTextNode('tail')
+		let end = new lupos.SlotPosition(lupos.SlotPositionType.Before, tail)
+		let walk = vi.spyOn(end, 'walkNodesFrom')
+		host.append(tail)
+
+		template.insertNodesBefore(end)
+		let first = host.firstChild
+		let done = template.recycleNodes()
+		expect(done).toBeInstanceOf(Promise)
+		expect(host.firstChild).toBe(tail)
+		expect(walk).not.toHaveBeenCalled()
+		await done
+
+		template.insertNodesBefore(end)
+		expect(host.firstChild).toBe(first)
+		tail.before('B')
+		await template.recycleNodes()
+		expect(template.el.content.textContent).toBe('AB')
+		expect(host.textContent).toBe('tail')
 	})
 
 	it('Template Content Order', async () => {

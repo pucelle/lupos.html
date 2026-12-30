@@ -46,7 +46,7 @@ const enum ComponentStateMask {
 	Created = 1 << 1,
 	ReadyAlready = 1 << 2,
 	Connected = 1 << 3,
-	WillCallConnectCallback = 1 << 5,
+	Connecting = 1 << 5,
 	NeedsCompleteHydrate = 1 << 6,
 }
 
@@ -180,18 +180,21 @@ export class Component<E = any> extends EventFirer<E & ComponentEvents> implemen
 	 */
 	readonly iid: number = getIncrementalId()
 
-	/** 
-	 * State of current component, byte mask type.
-	 * It's higher bits from 7 will be used to cache connect parameter after moving left.
-	 */
+	/** The component's creation, connection and hydration state. */
 	protected $stateMask: ComponentStateMask | 0 = 0
+
+	/**
+	 * The flags to pass to child parts after the first render of this connection.
+	 * @untracked
+	 */
+	private contentSlotParam?: PartCallbackParameterMask | 0
 
 	/**
 	 * The pending leave for the current disconnection.
 	 * Reconnecting invalidates it.
 	 * @untracked
 	 */
-	private pendingDisconnect?: Promise<void>
+	declare private pendingDisconnect?: Promise<void>
 
 	/** Help to patch render result to current element. */
 	protected $contentSlot!: TemplateSlot<any>
@@ -253,36 +256,39 @@ export class Component<E = any> extends EventFirer<E & ComponentEvents> implemen
 			return
 		}
 
-		let hydrationChildFrom: ChildNode | null | undefined
+		if (this.pendingDisconnect) {
+			this.pendingDisconnect = undefined
+		}
+
+		this.$stateMask |= ComponentStateMask.Connected | ComponentStateMask.Connecting
+		this.contentSlotParam = getComponentSlotParameter(param, this.el.localName === 'slot')
 
 		if ((this.$stateMask & ComponentStateMask.Created) === 0) {
 			this.$stateMask |= ComponentStateMask.Created
-			hydrationChildFrom = needsHydrateFrom(this.el)
-			this.$contentSlot = this.initContentSlot(hydrationChildFrom)
 
-			this.onCreated()
+			let hydrationChildFrom = needsHydrateFrom(this.el)
+			this.$contentSlot = this.initContentSlot(hydrationChildFrom)
 
 			if (hydrationChildFrom) {
 				this.$stateMask |= ComponentStateMask.NeedsCompleteHydrate
 			}
+
+			this.onCreated()
 		}
 		else {
 			addElementComponentMap(this.el, this)
 		}
 
-		this.$stateMask |= (ComponentStateMask.Connected | ComponentStateMask.WillCallConnectCallback)
-		this.pendingDisconnect = undefined
+		// A callback may remove the component and start a new connection.
+		if (this.$stateMask & ComponentStateMask.Connecting) {
+			UpdateQueue.enqueue(this)
+			this.onConnected()
+		}
 
-		// Call connect callback if not yet.
-		let contentSlotParam = getComponentSlotParameter(param, this.el.localName === 'slot')
-		this.$stateMask |= contentSlotParam << 7
-
-		// Earlier than `onConnected` because may calls `untilUpdated()` there.
-		UpdateQueue.enqueue(this)
-
-		// After binding `updated` because may bind more `updated` events in `onConnected`.
-		this.onConnected()
-		this.fire('connected')
+		if (this.$stateMask & ComponentStateMask.Connecting) {
+			this.$stateMask &= ~ComponentStateMask.Connecting
+			this.fire('connected')
+		}
 	}
 
 	beforeDisconnectCallback(this: Component<{}>, param: PartCallbackParameterMask | 0): Promise<void> | void {
@@ -295,11 +301,11 @@ export class Component<E = any> extends EventFirer<E & ComponentEvents> implemen
 			this.onWillDisconnect()
 			this.fire('will-disconnect')
 			
-			this.$stateMask &= ~ComponentStateMask.Connected
+			this.$stateMask &= ~(ComponentStateMask.Connected | ComponentStateMask.Connecting)
 
-			// If haven't called connect callback, no need to call disconnect callbacks also.
-			if (this.$stateMask & ComponentStateMask.WillCallConnectCallback) {
-				this.$stateMask &= ~ComponentStateMask.WillCallConnectCallback
+			// Child parts have not received their connection callback yet.
+			if (this.contentSlotParam !== undefined) {
+				this.contentSlotParam = undefined
 				return
 			}
 		}
@@ -317,9 +323,8 @@ export class Component<E = any> extends EventFirer<E & ComponentEvents> implemen
 			promise = promise ? Promise.all([promise, projected]).then(() => {}) : projected
 		}
 
-		this.pendingDisconnect = promise || undefined
-
 		if (promise) {
+			this.pendingDisconnect = promise
 
 			// Keep the original promise so callers receive any rejection.
 			let finish = () => {
@@ -330,6 +335,9 @@ export class Component<E = any> extends EventFirer<E & ComponentEvents> implemen
 
 			promise.then(finish, finish)
 			return promise
+		}
+		else if (this.pendingDisconnect) {
+			this.pendingDisconnect = undefined
 		}
 	}
 
@@ -358,39 +366,45 @@ export class Component<E = any> extends EventFirer<E & ComponentEvents> implemen
 		}
 
 		this.updateRendering()
-		this.handleUpdated()
+
+		if (this.connected) {
+			this.handleUpdated()
+		}
 	}
 
-	/** 
-	 * Call connect callbacks if not yet.
-	 * Calls `onUpdated`, fires `updated`.
-	 * Call ready if not yet.
-	 */
+	/** Connects child parts before notifying listeners and completing the first update. */
 	protected handleUpdated(this: Component<{}>) {
-		
-		// Postpone to connect child after updated.
-		// So it keeps consist with normal enqueuing update logic,
-		// and and visit child references and modify some before it updates.
-		if (this.$stateMask & ComponentStateMask.WillCallConnectCallback) {
-			this.$stateMask &= ~ComponentStateMask.WillCallConnectCallback
+		let param = this.contentSlotParam
+		if (param !== undefined) {
+			this.contentSlotParam = undefined
+			this.$contentSlot.afterConnectCallback(param)
 
-			// Separate slot param from state mask.
-			let contentSlotParam = this.$stateMask >> 7
-			this.$stateMask &= 0x7F
-
-			this.$contentSlot.afterConnectCallback(contentSlotParam)
+			// A child can remove the host from its connection callback.
+			if (!this.connected) {
+				return
+			}
 
 			// Without an outlet the supplied nodes stay directly inside the host.
 			let range = this.$projectionRange
 			if (range?.startInnerNode.parentNode === this.el) {
 				range.projection?.place(this.el)
+				
+				if (!this.connected) {
+					return
+				}
 			}
 		}
 
 		this.onUpdated()
-		this.fire('updated')
+		if (!this.connected) {
+			return
+		}
 
-		
+		this.fire('updated')
+		if (!this.connected) {
+			return
+		}
+
 		// Complete the hydration.
 		if ((this.$stateMask & ComponentStateMask.NeedsCompleteHydrate) > 0) {
 			this.$stateMask &= ~ComponentStateMask.NeedsCompleteHydrate

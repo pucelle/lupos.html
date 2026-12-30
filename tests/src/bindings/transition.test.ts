@@ -287,7 +287,8 @@ describe('Test :transition', () => {
 
 		let div = com.el.firstElementChild as HTMLElement
 		let fn2 = vi.fn()
-		let fn3 = vi.fn()
+		let started = Promise.withResolvers<void>()
+		let fn3 = vi.fn(() => started.resolve())
 		let fn4 = vi.fn()
 		DOMEvents.on(div, 'transition-enter-ended', fn2)
 		DOMEvents.on(div, 'transition-leave-started', fn3)
@@ -299,7 +300,7 @@ describe('Test :transition', () => {
 
 		// Leave transition started
 		com.prop = false
-		await sleep(10)
+		await started.promise
 		expect(fn3).toHaveBeenCalledTimes(1)
 
 		// Leave transition from 1 to 0

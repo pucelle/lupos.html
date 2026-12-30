@@ -30,46 +30,47 @@ export function matchDynamicComponent(el: HTMLElement, Com: ComponentConstructor
 }
 
 
-/** For locating comment nodes by their id. */
+/** Represents the nodes of a newly cloned HTML fragment. */
 export class HTMLLocator {
 
-	/** The template element to store all child nodes. */
+	/** The container holding the cloned nodes until insertion. */
 	el: HTMLTemplateElement
 
-	/** The comment map to store comments by id. */
-	private markerMap: Map<string, Comment> = new Map()
+	/** The comment markers indexed on the first lookup. */
+	private markerMap?: Map<string, Comment>
 
 	constructor(template: HTMLTemplateElement) {
 
-		// Clone the parsed fragment so unwrapped SVG nodes keep their namespace and siblings.
+		// Clone the fragment so unwrapped SVG nodes keep their namespace and siblings.
 		this.el = template.cloneNode(false) as HTMLTemplateElement
 		this.el.content.appendChild(template.content.cloneNode(true))
-		
-		this.walkForMarkers()
 	}
 
-	private walkForMarkers() {
-		let walker = document.createTreeWalker(
-			this.el.content, 
-			NodeFilter.SHOW_COMMENT,
-			null
-		)
-
-		let currentNode
-		while (currentNode = walker.nextNode()) {
-			let id = (currentNode as Comment).textContent
-			this.markerMap.set(id, currentNode as Comment)
-		}
-	}
-
+	/** Returns a top-level node by its position in the fragment. */
 	childAt(index: number) {
 		return this.el.content.childNodes[index]
 	}
 
+	/** Returns the comment with the specified compiler-generated ID. */
 	getMarker(id: string): Comment {
+		this.markerMap ??= this.collectMarkers()
 		return this.markerMap.get(id)!
 	}
 
+	/** Indexes the comments while the fragment still contains the cloned nodes. */
+	private collectMarkers() {
+		let markers = new Map<string, Comment>()
+		let walker = document.createTreeWalker(this.el.content, NodeFilter.SHOW_COMMENT)
+		let node: Node | null
+
+		while (node = walker.nextNode()) {
+			markers.set((node as Comment).data, node as Comment)
+		}
+
+		return markers
+	}
+
+	/** A fresh fragment has no server-rendered nodes to hydrate. */
 	getNodes(_id: string): undefined {
 		return undefined
 	}

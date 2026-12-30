@@ -1,30 +1,28 @@
 import {DIRECT_PART_CHANGE, Template as SharedTemplate} from 'lupos'
-import {SlotPosition, SlotStartInnerPositionType, SlotPositionType} from './slot-position'
+import {SlotPosition, SlotStartInnerPositionType} from './slot-position'
 import {TemplateMaker, TemplateInitResult} from './template-maker'
 import {SlotPositionMap} from './slot-position-map'
 
 
-/** 
- * Help to cache template insert positions,
- * Especially manage positions when template insert and delete dynamically.
- */
-const PositionMap = /*#__PURE__*/new SlotPositionMap()
+/** The live boundary following each inserted template. */
+const POSITION_MAP = /*#__PURE__*/new SlotPositionMap()
 
 
-/** 
- * Represents a template make from a template literal html`...`,
- * and bound with a context.
- */
+/** Represents one instance of an HTML template bound to a rendering context. */
 export class Template<A extends any[] = any[]> extends SharedTemplate<TemplateMaker | null, any> {
 
+	/** The container that holds the nodes before insertion and after recycling. */
 	readonly el: HTMLTemplateElement
+
+	/** The first node in the template's DOM range. */
 	readonly startInnerPosition: SlotPosition<SlotStartInnerPositionType>
+
+	/** Applies new values to the current nodes and bindings. */
 	readonly update: (values: A) => void
 
-	/** 
-	 * If `maker` is `null`, normally create template from `new Template(...)`,
-	 * not `Maker.make(...)`. then can only update by `slot.updateTemplateOnly(...)`.
-	 */
+	/** The leave that still owns this DOM range until the template returns. */
+	declare private pendingRecycle?: Promise<void>
+
 	constructor(initResult: TemplateInitResult, maker: TemplateMaker | null, context: any) {
 		super(maker, context, initResult.parts)
 
@@ -33,73 +31,83 @@ export class Template<A extends any[] = any[]> extends SharedTemplate<TemplateMa
 		this.update = initResult.update ?? noop
 	}
 
-	/** 
-	 * Get first node of all the contents in current template.
-	 * Can only get when nodes exist in current template.
-	 * If cant find a node, returns `null`.
-	 */
+	/** Returns the first node of the template's range. */
 	getFirstNode(): ChildNode | null {
-		if (this.startInnerPosition.type === SlotPositionType.Before) {
-			return this.startInnerPosition.marker as ChildNode
-		}
-		else {
-			return this.startInnerPosition.marker as Element
-		}
+		return this.startInnerPosition.marker
 	}
 
-	/** 
-	 * Insert all nodes of current template before a position.
-	 * Note you must ensure these nodes stay in current template, or been recycled.
-	 * Will not call connect callback, you should do it manually after current template updated.
-	 */
+	/** Inserts or restores the range before its inputs and connection callbacks run. */
 	insertNodesBefore(position: SlotPosition) {
-		position.insertNodesBefore(...this.el.content.childNodes)
-		PositionMap.addPosition(this, position)
+		if (this.pendingRecycle) {
+			this.pendingRecycle = undefined
+			this.moveNodesBefore(position)
+			return
+		}
+
+		position.insertNodesBefore(this.el.content)
+		POSITION_MAP.addPosition(this, position)
 	}
 
-	/** 
-	 * When hydrating nodes of current template before a position,
-	 * and map template with position.
-	 */
+	/** Records the boundary of an existing range during hydration. */
 	hydrateNodesBefore(position: SlotPosition) {
-		PositionMap.addPosition(this, position)
+		POSITION_MAP.addPosition(this, position)
 	}
 
-	/** 
-	 * Recycle nodes that was firstly created in current template,
-	 * move them back to current template.
-	 * Note you must ensure these nodes have been inserted to a position already.
-	 * Will call disconnect callback before recycling nodes.
-	 */
+	/** Disconnects the parts and returns the nodes to the template once their leaves finish. */
 	async recycleNodes() {
-		let promise = this.beforeDisconnectCallback(DIRECT_PART_CHANGE)
+		return this.$recycleNodes()
+	}
 
-		// Ensure be able to recycle nodes immediately if possible.
-		if (promise) {
-			await promise
+	/**
+	 * Recycles the range synchronously unless a part starts a leave.
+	 * @internal
+	 */
+	$recycleNodes(): Promise<void> | void {
+		let pending = this.beforeDisconnectCallback(DIRECT_PART_CHANGE)
+		if (pending) {
+			this.pendingRecycle = pending
+
+			return pending.then(() => {
+
+				// A cached branch may have returned and started another leave.
+				if (this.pendingRecycle === pending) {
+					this.$recycleDisconnectedNodes()
+				}
+			})
 		}
 
 		this.$recycleDisconnectedNodes()
 	}
 
-	/** @internal Detach the range nodes and template position. */
+	/**
+	 * Returns the disconnected range to its container and unlinks its boundary.
+	 * @internal
+	 */
 	$recycleDisconnectedNodes() {
-		let position = PositionMap.getPosition(this)!
+
+		// An immediate removal can supersede an earlier asynchronous leave.
+		if (this.pendingRecycle) {
+			this.pendingRecycle = undefined
+		}
+
+		let position = POSITION_MAP.getPosition(this)!
 		let firstNode = this.getFirstNode()
 
 		if (firstNode) {
-			this.el.content.append(...position.walkNodesFrom(firstNode))
+			if (firstNode.nextSibling === position.getStartNode()) {
+				this.el.content.appendChild(firstNode)
+			}
+			else {
+				this.el.content.append(...position.walkNodesFrom(firstNode))
+			}
 		}
 
-		PositionMap.deletePosition(this, position)
+		POSITION_MAP.deletePosition(this, position)
 	}
 
-	/** 
-	 * Move nodes that was first created in current template, to before a new position.
-	 * Note you must ensure these nodes have been inserted to a position.
-	 */
+	/** Moves the inserted DOM range while preserving the connections of its parts. */
 	moveNodesBefore(position: SlotPosition) {
-		let oldPosition = PositionMap.getPosition(this)!
+		let oldPosition = POSITION_MAP.getPosition(this)!
 		if (oldPosition === position) {
 			return
 		}
@@ -114,9 +122,10 @@ export class Template<A extends any[] = any[]> extends SharedTemplate<TemplateMa
 			}
 		}
 
-		PositionMap.movePosition(this, oldPosition, position)
+		POSITION_MAP.movePosition(this, oldPosition, position)
 	}
 }
 
 
+/** Handles updates for static templates. */
 function noop() {}

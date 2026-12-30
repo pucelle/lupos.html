@@ -233,6 +233,39 @@ describe('Test keyed For Block', () => {
 		}
 	})
 
+	it('restores a compatible row when an empty list refills during its leave', async () => {
+		let {container, slot} = createKeyedFixture()
+		let wait = Promise.withResolvers<boolean>()
+		let leave = vi.spyOn(lupos.Transition.prototype, 'leave').mockReturnValue(wait.promise)
+
+		/** Renders the same row site across removals and replacements. */
+		let render = (items: KeyedItem[]) => lupos.html`<lu:for ${items} key="id">${(item: KeyedItem) =>
+			lupos.html`<div :transition.leave=${lupos.fade()}>${item.label}</div>`
+		}</lu:for>`
+
+		try {
+			slot.update(render([{id: 1, label: 'old'}]))
+			await UpdateQueue.untilComplete()
+			let original = container.firstElementChild
+
+			slot.update(render([]))
+			await UpdateQueue.untilComplete()
+			expect(leave).toHaveBeenCalledOnce()
+
+			slot.update(render([{id: 1, label: 'new'}]))
+			await UpdateQueue.untilComplete()
+			await settleLeave(wait, false)
+
+			expect(container.children).toHaveLength(1)
+			expect(container.firstElementChild).toBe(original)
+			expect(original?.textContent).toBe('new')
+		}
+		finally {
+			wait.resolve(false)
+			leave.mockRestore()
+		}
+	})
+
 	it('leaves an incompatible template pending when its key returns', async () => {
 		let {container, slot} = createKeyedFixture()
 		let wait = Promise.withResolvers<boolean>()
