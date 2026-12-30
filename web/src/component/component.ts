@@ -291,21 +291,21 @@ export class Component<E = any> extends EventFirer<E & ComponentEvents> implemen
 		}
 	}
 
+	/** Marks the component inactive before notifying listeners and disconnecting its content. */
 	beforeDisconnectCallback(this: Component<{}>, param: PartCallbackParameterMask | 0): Promise<void> | void {
 		if (this.connected) {
+			this.$stateMask &= ~(ComponentStateMask.Connected | ComponentStateMask.Connecting)
+			let connecting = this.contentSlotParam !== undefined
+			this.contentSlotParam = undefined
+			
 			untrack(this)
-
-			// Must delete, using Element as key will cause it not trigger GC.
 			deleteElementComponentMap(this.el)
 
 			this.onWillDisconnect()
 			this.fire('will-disconnect')
-			
-			this.$stateMask &= ~(ComponentStateMask.Connected | ComponentStateMask.Connecting)
 
-			// Child parts have not received their connection callback yet.
-			if (this.contentSlotParam !== undefined) {
-				this.contentSlotParam = undefined
+			// The first render may still be pending, or a listener may have reconnected the host.
+			if (connecting || this.connected) {
 				return
 			}
 		}
@@ -324,17 +324,18 @@ export class Component<E = any> extends EventFirer<E & ComponentEvents> implemen
 		}
 
 		if (promise) {
-			this.pendingDisconnect = promise
+			let pending = promise
+			this.pendingDisconnect = pending
 
 			// Keep the original promise so callers receive any rejection.
 			let finish = () => {
-				if (this.pendingDisconnect === promise) {
+				if (this.pendingDisconnect === pending) {
 					this.pendingDisconnect = undefined
 				}
 			}
 
-			promise.then(finish, finish)
-			return promise
+			pending.then(finish, finish)
+			return pending
 		}
 		else if (this.pendingDisconnect) {
 			this.pendingDisconnect = undefined
@@ -386,7 +387,7 @@ export class Component<E = any> extends EventFirer<E & ComponentEvents> implemen
 
 			// Without an outlet the supplied nodes stay directly inside the host.
 			let range = this.$projectionRange
-			if (range?.startInnerNode.parentNode === this.el) {
+			if (range?.firstNode.parentNode === this.el) {
 				range.projection?.place(this.el)
 				
 				if (!this.connected) {
@@ -591,9 +592,9 @@ export class Component<E = any> extends EventFirer<E & ComponentEvents> implemen
 		return EMPTY_SLOT_PART
 	}
 
-	/** Whether has some real content rendered. */
+	/** Whether the current render has produced content, including retained content. */
 	hasContentRendered(): boolean {
-		return this.$contentSlot && this.$contentSlot.hasContent()
+		return this.$contentSlot?.hasContent() ?? false
 	}
 
 	/** Append current element into a container, and do connect.
@@ -690,7 +691,9 @@ export class Component<E = any> extends EventFirer<E & ComponentEvents> implemen
 			}
 		}
 
-		this.el.remove()
+		if (!this.connected) {
+			this.el.remove()
+		}
 	}
 
 	/** 

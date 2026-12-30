@@ -1,9 +1,59 @@
-import {UpdateQueue} from 'lupos'
+import {PartPositionType, UpdateQueue} from 'lupos'
 import * as lupos from '../../../web/out'
 import {describe, it, expect} from 'vitest'
 
 
 describe('Projected content', () => {
+
+	it('moves both boundaries and preserves the range when it is already in place', () => {
+		let host = document.createElement('div')
+		let slot = document.createElement('slot')
+		let first = document.createTextNode('A')
+		let last = document.createTextNode('B')
+		host.append(first, last)
+		let range = new lupos.ProjectionRange(first, last)
+		range.moveTo(slot)
+		slot.append('C')
+		range.moveTo(slot)
+
+		expect(range.firstNode).toBe(first)
+		expect(range.lastNode).toBe(last)
+		expect([...range.walkNodes()]).toEqual([first, last])
+		expect(slot.textContent).toBe('ABC')
+	})
+
+	it.each(['source', 'outlet'])('stops projecting parts when the %s disconnects', owner => {
+		let node = document.createTextNode('A')
+		let calls: string[] = []
+		let first = {
+			afterConnectCallback() {
+				calls.push('A')
+				if (owner === 'source') {
+					projection.beforeDisconnectCallback(0)
+				}
+				else {
+					outlet.beforeDisconnectCallback(0)
+				}
+			},
+			beforeDisconnectCallback() {},
+		}
+		let second = {
+			afterConnectCallback() {
+				calls.push('B')
+			},
+			beforeDisconnectCallback() {},
+		}
+
+		let projection = new lupos.HTMLProjection(new lupos.ProjectionRange(node, node), [
+			first, PartPositionType.DirectChildNode,
+			second, PartPositionType.DirectChildNode,
+		])
+		let outlet = projection.outlet(document.createElement('slot'))
+		outlet.afterConnectCallback(0)
+		projection.afterConnectCallback(0)
+		expect(calls).toEqual(['A'])
+		expect(projection.connected).toBe(false)
+	})
 
 	it('places caller content in the default slot', async () => {
 		class Parent extends lupos.Component {

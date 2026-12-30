@@ -1,4 +1,4 @@
-import {DIRECT_PART_CHANGE, Template as SharedTemplate} from 'lupos'
+import {Template as SharedTemplate} from 'lupos'
 import {SlotPosition, SlotStartInnerPositionType} from './slot-position'
 import {TemplateMaker, TemplateInitResult} from './template-maker'
 import {SlotPositionMap} from './slot-position-map'
@@ -63,7 +63,7 @@ export class Template<A extends any[] = any[]> extends SharedTemplate<TemplateMa
 	 * @internal
 	 */
 	$recycleNodes(): Promise<void> | void {
-		let pending = this.beforeDisconnectCallback(DIRECT_PART_CHANGE)
+		let pending = this.leave()
 		if (pending) {
 			this.pendingRecycle = pending
 

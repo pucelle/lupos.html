@@ -30,7 +30,7 @@ export class HTMLProjection extends ProjectionPart<HTMLElement> {
 
 	/** Connects the caller's parts in template order. */
 	protected connect(param: PartCallbackParameterMask | 0) {
-		Template.connectParts(this.parts, param)
+		Template.connectParts(this.parts, param, this)
 	}
 
 	/** Disconnects projected parts and waits for their transitions before the range is removed. */

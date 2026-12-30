@@ -4,6 +4,44 @@ import {describe, it, vi, expect} from 'vitest'
 
 
 describe('Test Component', () => {
+	it('marks a component inactive before a disconnect listener removes it again', async () => {
+		let states: boolean[] = []
+
+		/** Records the state visible to the hook before the event fires. */
+		class View extends lupos.Component {
+			protected override onWillDisconnect() {
+				super.onWillDisconnect()
+				states.push(this.connected)
+			}
+		}
+
+		let view = new View()
+		view.on('will-disconnect', () => {
+			states.push(view.connected)
+			if (states.length === 2) {
+				view.remove()
+			}
+		})
+		view.appendTo(document.body)
+		await UpdateQueue.untilComplete()
+		view.remove()
+
+		expect(states).toEqual([false, false])
+		expect(view.el.isConnected).toBe(false)
+	})
+
+	it('preserves a connection restarted by a disconnect listener', async () => {
+		let view = new lupos.Component()
+		view.appendTo(document.body)
+		await UpdateQueue.untilComplete()
+		view.once('will-disconnect', () => view.appendTo(document.body))
+		view.remove()
+		await UpdateQueue.untilComplete()
+		expect(view.connected).toBe(true)
+		expect(view.el.isConnected).toBe(true)
+		view.remove()
+	})
+
 	it('releases both manual connection listeners on interruption and success', async () => {
 		let component = new lupos.Component()
 		for (let i = 0; i < 3; i++) {

@@ -344,7 +344,7 @@ export class HydrateHTMLLocator {
 
 		if (templateNodes.length === 0) {
 			let host = getComponentByElement(hydrateNodes[0].parentElement!)
-			let start = host?.$projectionRange?.startInnerNode
+			let start = host?.$projectionRange?.firstNode
 			if (start) {
 				for (let i = clearFromIndex; i >= hIndex; i--) {
 					if (hydrateNodes[i] === start) {

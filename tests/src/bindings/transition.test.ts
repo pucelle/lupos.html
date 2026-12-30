@@ -1,4 +1,4 @@
-import {DOMEvents, PartConnectedState, PerFrameTransitionOptions, UpdateQueue} from 'lupos'
+import {DOMEvents, PerFrameTransitionOptions, UpdateQueue} from 'lupos'
 import * as lupos from '../../../web/out'
 import {describe, it, expect, vi} from 'vitest'
 
@@ -221,13 +221,8 @@ describe('Test :transition', () => {
 
 	it('keeps a second leave active when the cancelled leave settles', async () => {
 
-		/** Represents a view that exposes its slot state alongside the component and DOM state. */
+		/** Represents a view with a leave transition on its child. */
 		class View extends lupos.Component {
-
-			/** The current connection state of the component's content slot. */
-			get slotState() {
-				return this.$contentSlot.connectedState
-			}
 
 			/** Renders a child that plays only the leave phase of its transition. */
 			protected render() {
@@ -246,7 +241,7 @@ describe('Test :transition', () => {
 		let first = view.remove(true)
 		await started.promise
 
-		// Start the next leave before cancellation of the first one reaches the slot.
+		// Start the next leave before the cancelled leave settles.
 		let second: Promise<void> | void = undefined
 		view.once('updated', () => {
 			second = view.remove(true)
@@ -256,12 +251,10 @@ describe('Test :transition', () => {
 
 		expect.soft(second).toBeInstanceOf(Promise)
 		expect.soft(view.disconnecting).toBe(true)
-		expect.soft(view.slotState).toBe(PartConnectedState.Disconnecting)
 		expect.soft(view.el.isConnected).toBe(true)
 
 		await second
 		expect(view.disconnecting).toBe(false)
-		expect(view.slotState).toBe(PartConnectedState.Disconnected)
 		expect(view.el.isConnected).toBe(false)
 	})
 

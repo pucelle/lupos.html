@@ -1,4 +1,4 @@
-import {DIRECT_PART_CHANGE, EditType, ForBlock as SharedForBlock, ForBlockKey, ForBlockRenderFn, untrack, Updatable, UpdateQueue, getIncrementalId, Part, PartCallbackParameterMask, PartConnectedState} from 'lupos'
+import {EditType, ForBlock as SharedForBlock, ForBlockKey, ForBlockRenderFn, untrack, Updatable, UpdateQueue, getIncrementalId, Part, PartCallbackParameterMask} from 'lupos'
 import {CompiledTemplateResult, Template, TemplateSlot} from '../template'
 
 
@@ -21,7 +21,7 @@ export class ForBlock<T = any> implements Updatable, Part {
 	private hydrateNodes: ArrayLike<ChildNode> | undefined
 
 	/** The rows in their current DOM order. */
-	private templates: Template[] = []
+	private rows: Template[] = []
 
 	/** The HTML part remains the only queue and dependency owner. */
 	private loop = new SharedForBlock<T, CompiledTemplateResult, Template>(this, this, 'template')
@@ -71,7 +71,7 @@ export class ForBlock<T = any> implements Updatable, Part {
 
 	/** Renders a snapshot before modifying the current rows or their keys. */
 	update() {
-		if (!this.connected || this.slot.connectedState !== PartConnectedState.Connected) {
+		if (!this.connected || !this.slot.connected) {
 			return
 		}
 
@@ -86,13 +86,13 @@ export class ForBlock<T = any> implements Updatable, Part {
 
 		let {keys, results} = rendered
 		if (this.hydrateNodes) {
-			this.templates = this.slot.$hydrateTemplateResultList(results, this.hydrateNodes)
+			this.rows = this.slot.$hydrateTemplateResultList(results, this.hydrateNodes)
 			this.hydrateNodes = undefined
 		}
 		else {
 			let next = this.reconcile(keys, results)
-			if (next !== this.templates) {
-				this.templates = next
+			if (next !== this.rows) {
+				this.rows = next
 				this.slot.updateExternalTemplateList(next, true)
 			}
 		}
@@ -102,11 +102,11 @@ export class ForBlock<T = any> implements Updatable, Part {
 
 	/** Returns the existing list when only row values change. */
 	private reconcile(keys: unknown[], results: CompiledTemplateResult[]) {
-		let current = this.templates
+		let current = this.rows
 		if (current.length === 0) {
 
 			// Returning rows can still be in the DOM while their leave is pending.
-			return results.length ? results.map((result, i) => this.placeTemplate(keys[i], result)) : current
+			return results.length ? results.map((result, i) => this.placeRow(keys[i], result)) : current
 		}
 
 		let edits = this.loop.getEdits(keys)
@@ -123,8 +123,8 @@ export class ForBlock<T = any> implements Updatable, Part {
 						next = current.slice()
 					}
 
-					next[i] = this.placeTemplate(keys[i], result, old)
-					this.releaseTemplate(i, old)
+					next[i] = this.placeRow(keys[i], result, old)
+					this.releaseRow(i, old)
 				}
 			}
 
@@ -136,7 +136,7 @@ export class ForBlock<T = any> implements Updatable, Part {
 			let old = current[fromIndex]
 
 			if (type === EditType.Delete) {
-				this.releaseTemplate(fromIndex, old)
+				this.releaseRow(fromIndex, old)
 				continue
 			}
 
@@ -153,9 +153,9 @@ export class ForBlock<T = any> implements Updatable, Part {
 				next.push(old)
 			}
 			else {
-				next.push(this.placeTemplate(keys[toIndex], result, before))
+				next.push(this.placeRow(keys[toIndex], result, before))
 				if (old) {
-					this.releaseTemplate(fromIndex, old)
+					this.releaseRow(fromIndex, old)
 				}
 			}
 		}
@@ -167,7 +167,7 @@ export class ForBlock<T = any> implements Updatable, Part {
 	 * Places a row at its new boundary before reconnecting it,
 	 * even if it is still in the DOM from a pending leave.
 	 */
-	private placeTemplate(key: unknown, result: CompiledTemplateResult, before?: Template) {
+	private placeRow(key: unknown, result: CompiledTemplateResult, before?: Template) {
 		let position = before?.startInnerPosition ?? this.slot.endOuterPosition
 		let template = this.loop.takeLeaving(key, row => row.canUpdateBy(result))
 
@@ -184,8 +184,8 @@ export class ForBlock<T = any> implements Updatable, Part {
 	}
 
 	/** Recycles a row's DOM range only if the row stays absent throughout its leave. */
-	private releaseTemplate(index: number, template: Template) {
-		let pending = template.beforeDisconnectCallback(DIRECT_PART_CHANGE)
+	private releaseRow(index: number, template: Template) {
+		let pending = template.leave()
 		this.loop.releaseRow(index, template, pending, recycleRow)
 	}
 }

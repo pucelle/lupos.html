@@ -5,17 +5,14 @@ import {NodeTemplateMaker, TextTemplateMaker} from './template-makers'
 import {TemplateMaker} from './template-maker'
 import {HydrateNodesSplitter} from './hydration-splitter'
 import {PrimitiveRenderResult} from '../component'
-import {AwaitBlock, DIRECT_PART_CHANGE, IN_DEV, SlotContentType, TemplateListOperations, updateTemplateResultList, Part, PartCallbackParameterMask, PartConnectedState} from 'lupos'
+import {AwaitBlock, DIRECT_PART_CHANGE, IN_DEV, SlotContentType, TemplateListOperations, updateTemplateResultList, Part, PartCallbackParameterMask} from 'lupos'
 
 
 /** Represents a dynamic DOM range with an optional content type supplied by the compiler. */
 export class TemplateSlot<T extends SlotContentType | null = SlotContentType | null> implements Part {
 
-	/** The connection state shared by the slot's active templates. */
-	connectedState: PartConnectedState = PartConnectedState.Disconnected
-
-	/** The pending leave for the current disconnection. Reconnecting invalidates it. */
-	private pendingDisconnect?: Promise<void>
+	/** Whether the slot can connect content and apply asynchronous results. */
+	connected = false
 
 	/** The boundary immediately after the slot's DOM range. */
 	readonly endOuterPosition: SlotPosition<SlotEndOuterPositionType>
@@ -62,15 +59,14 @@ export class TemplateSlot<T extends SlotContentType | null = SlotContentType | n
 
 	/** Connects the retained content and resumes any pending request. */
 	afterConnectCallback(param: PartCallbackParameterMask | 0) {
-		if (this.connectedState === PartConnectedState.Connected) {
+		if (this.connected) {
 			return
 		}
 
-		this.pendingDisconnect = undefined
-		this.connectedState = PartConnectedState.Connected
+		this.connected = true
 		this.request?.connect()
 
-		if (!this.content) {
+		if (!this.connected || !this.content) {
 			return
 		}
 
@@ -87,7 +83,7 @@ export class TemplateSlot<T extends SlotContentType | null = SlotContentType | n
 		let list = this.content as Template[]
 
 		for (let i = 0; i < list.length; i++) {
-			if (this.connectedState !== PartConnectedState.Connected) {
+			if (!this.connected) {
 				break
 			}
 
@@ -97,43 +93,19 @@ export class TemplateSlot<T extends SlotContentType | null = SlotContentType | n
 		}
 	}
 
-	/** Disconnects templates and tracks the current leave across reconnections. */
+	/** Disconnects active content and returns any pending leave. */
 	beforeDisconnectCallback(param: PartCallbackParameterMask | 0): Promise<void> | void {
-		if (this.connectedState === PartConnectedState.Disconnected) {
-			return
-		}
 
+		// A child can request immediate removal before the first leave returns its promise.
+		this.connected = false
 		this.request?.disconnect()
-		let pending: Promise<void> | void = undefined
 
 		if (this.contentType === SlotContentType.TemplateResult) {
-			pending = (this.content as Template).beforeDisconnectCallback(param)
+			return (this.content as Template).beforeDisconnectCallback(param)
 		}
 		else if (this.contentType === SlotContentType.TemplateResultList && this.content) {
-			pending = this.disconnectList(param)
+			return this.disconnectList(param)
 		}
-
-		if (pending) {
-			return this.waitForDisconnect(pending)
-		}
-
-		this.connectedState = PartConnectedState.Disconnected
-	}
-
-	/** Finishes only the current leave when a slot reconnects during a transition. */
-	private waitForDisconnect(promise: Promise<void>) {
-		this.pendingDisconnect = promise
-		this.connectedState = PartConnectedState.Disconnecting
-
-		let finish = () => {
-			if (this.pendingDisconnect === promise) {
-				this.pendingDisconnect = undefined
-				this.connectedState = PartConnectedState.Disconnected
-			}
-		}
-
-		promise.then(finish, finish)
-		return promise
 	}
 
 	/** Waits for every asynchronous leave in the current list. */
@@ -156,7 +128,7 @@ export class TemplateSlot<T extends SlotContentType | null = SlotContentType | n
 		return pending ? Promise.all(pending).then(() => {}) : first
 	}
 
-	/** Whether the slot has rendered content. */
+	/** Whether the slot holds a template, a scalar, a node or a nonempty list. */
 	hasContent(): boolean {
 		return this.content !== null
 	}
@@ -210,7 +182,7 @@ export class TemplateSlot<T extends SlotContentType | null = SlotContentType | n
 			}
 		)
 
-		this.request.render(promise, this.connectedState === PartConnectedState.Connected, pending ?? undefined)
+		this.request.render(promise, this.connected, pending ?? undefined)
 	}
 
 	/** Reuses the initial DOM nodes when the first synchronous content is available. */
@@ -268,6 +240,11 @@ export class TemplateSlot<T extends SlotContentType | null = SlotContentType | n
 		}
 	}
 
+	/** Cancels any pending request and clears the content without disconnecting the slot. */
+	clear() {
+		this.update(null)
+	}
+
 	/** Removes the active content when the slot changes type. */
 	private clearContent() {
 		if (Array.isArray(this.content)) {
@@ -296,6 +273,10 @@ export class TemplateSlot<T extends SlotContentType | null = SlotContentType | n
 
 	/** Updates a positional list and connects replacements after the list is complete. */
 	private updateTemplateResultList(results: CompiledTemplateResult[]) {
+		if (!results.length && !this.content) {
+			return
+		}
+
 		if (IN_DEV && results.some(result => !(result instanceof CompiledTemplateResult))) {
 			throw new Error('List content must contain only TemplateResult instances.')
 		}
@@ -356,7 +337,7 @@ export class TemplateSlot<T extends SlotContentType | null = SlotContentType | n
 	private updateTemplate(template: Template, values: any[]) {
 		template.update(values)
 
-		if (this.connectedState === PartConnectedState.Connected) {
+		if (this.connected) {
 			template.afterConnectCallback(DIRECT_PART_CHANGE)
 		}
 	}
@@ -419,9 +400,9 @@ export class TemplateSlot<T extends SlotContentType | null = SlotContentType | n
 	updateExternalTemplateList(list: Template[], connect = false) {
 		let previous = this.content as Template[] | null
 		this.contentType = SlotContentType.TemplateResultList
-		this.content = list
+		this.content = list.length ? list : null
 
-		if (connect && this.connectedState === PartConnectedState.Connected) {
+		if (this.content && connect && this.connected) {
 			this.connectList(DIRECT_PART_CHANGE, previous)
 		}
 	}

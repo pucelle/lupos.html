@@ -144,6 +144,17 @@ export class Checkbox extends Component {
 
 
 
+## Template lifecycle
+
+A slot sets `connected` to `false` before disconnecting its children. `beforeDisconnectCallback()` returns a promise if any child leaves asynchronously. The slot retains its content and resumes pending results when it reconnects.
+
+`hasContentRendered()` returns `false` before rendering and for an empty list. `slot.clear()` cancels any pending request and removes the content while preserving the slot's connection. A result returned by `render()` can reuse the component previously found by `getAs()` while its element is detached.
+
+Both `onWillDisconnect` and `will-disconnect` see `connected === false` before child parts disconnect. Removing the component from an update callback stops the remaining update notifications.
+
+For a manually managed template, `leave()` starts disconnection so the owner can reconcile the range. Use `await template.recycleNodes()` to return its DOM nodes to the template for reuse. A projection range exposes `firstNode`, `lastNode`, `walkNodes()` and `moveTo(parent)`.
+
+
 ## SSR & Hydration
 
 Import `SSR` from `lupos.html/ssr` to perform server-side rendering in Node.js, Bun, or worker environments. Importing the module also installs the DOM globals required by the renderer.

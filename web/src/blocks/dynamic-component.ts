@@ -28,7 +28,9 @@ export class DynamicComponentBlock {
 	readonly $projectionRange: ProjectionRange | null
 
 	private originalEl: HTMLElement | undefined
-	private Com: ComponentConstructor | null = null
+
+	/** The constructor of the active component. */
+	private type: ComponentConstructor | null = null
 
 	constructor(binder: DynamicComponentBinder, originalEl: HTMLElement, slot: TemplateSlot, projectionRange: ProjectionRange | null = null) {
 		this.binder = binder
@@ -37,24 +39,24 @@ export class DynamicComponentBlock {
 		this.$projectionRange = projectionRange
 	}
 
-	/** Update with new Component Constructor. */
-	update(NewCom: ComponentConstructor) {
-		if (NewCom === this.Com) {
+	/** Replaces the active component when its constructor changes. */
+	update(type: ComponentConstructor) {
+		if (type === this.type) {
 			return
 		}
 
 		let el = this.originalEl
 		if (el) {
-			el = matchDynamicComponent(el, NewCom, this.$projectionRange)
+			el = matchDynamicComponent(el, type, this.$projectionRange)
 		}
 
-		let com = new NewCom(el)
+		let com = new type(el)
 		let events = this.binder(com)
 
 		// Only replacements move the projected nodes.
 		// The initial host may already contain hydrated content.
 		com.$projectionRange = this.$projectionRange
-		if (this.Com) {
+		if (this.type) {
 			this.$projectionRange?.moveTo(com.el)
 		}
 		else {
@@ -64,6 +66,6 @@ export class DynamicComponentBlock {
 		let template = makeTemplateByComponent(com, events || undefined)
 		this.slot.updateExternalTemplate(template, [])
 
-		this.Com = NewCom
+		this.type = type
 	}
 }

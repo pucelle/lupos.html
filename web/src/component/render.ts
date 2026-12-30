@@ -29,9 +29,8 @@ export class RenderedComponentLike<E = any> extends Component<E> {
 	/** `renderer` can be overwritten. */
 	renderer: RenderResultRenderer
 
-	/** Component generated from `getAs`. */
+	/** The last resolved component, retained while its element is disconnected. */
 	private componentRenderedAs: Component | null = null
-	private componentRenderedNeedsValidate = true
 
 	constructor(renderer: RenderResultRenderer, context: any, el: HTMLElement = document.createElement('slot')) {
 		super(el)
@@ -57,34 +56,34 @@ export class RenderedComponentLike<E = any> extends Component<E> {
 		}
 	}
 
+	/** Invalidates the lookup when the renderer replaces or appends content. */
 	protected override onUpdated() {
 		super.onUpdated()
-		this.componentRenderedNeedsValidate = true
+
+		if (this.componentRenderedAs && this.componentRenderedAs.el !== this.el.lastElementChild) {
+			this.componentRenderedAs = null
+		}
 	}
 
-	/** 
-	 * Get the component bound with first rendered element.
+	/**
+	 * Returns the component on the last rendered element, or `null` for empty content.
 	 * E.g., render a popup or contextmenu based on current rendered.
  	 * Normally you should wait for render complete then get, or you will receive `null`.
- 	 */
+	 */
 	getAs<T extends typeof Component = typeof Component>(cons: T): InstanceType<T> | null {
-		if (!this.hasContentRendered()) {
-			this.componentRenderedAs = null
-			return null
+		if (this.componentRenderedAs?.connected) {
+			return this.componentRenderedAs as InstanceType<T>
 		}
 
-		if (this.componentRenderedNeedsValidate) {
-			this.componentRenderedNeedsValidate = false
-			let lastElement = this.el.lastElementChild
+		let element = this.hasContentRendered() && this.el.lastElementChild
+		if (!element) {
+			this.componentRenderedAs = null
+		}
+		else if (element !== this.componentRenderedAs?.el) {
+			this.componentRenderedAs = cons.from(element)
 
-			// Re-rendered new component.
-			if (lastElement && lastElement !== this.componentRenderedAs?.el) {
-				let com = cons.from(lastElement)!
-				if (!com) {
-					throw new Error(`The "renderer" must render a "<${cons.name}>" type of component!`)
-				}
-
-				this.componentRenderedAs = com
+			if (!this.componentRenderedAs && this.connected) {
+				throw new Error(`The "renderer" must render a "<${cons.name}>" type of component!`)
 			}
 		}
 

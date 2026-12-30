@@ -1,4 +1,4 @@
-import {Part, PartConnectedState, PartPositionType, UpdateQueue} from 'lupos'
+import {Part, PartCallbackParameterMask, PartPositionType, UpdateQueue} from 'lupos'
 import * as lupos from '../../../web/out'
 import {describe, it, expect} from 'vitest'
 
@@ -156,7 +156,96 @@ describe('Test TemplateSlot', () => {
 		expect(calls).toEqual(['A', 'leave A'])
 	})
 
-	it('waits for all asynchronous leaves and ignores completion from a prior connection', async () => {
+	it('keeps replacement content inactive when a child updates the disconnecting slot', () => {
+		let {host, slot} = createSlot()
+		let connected = 0
+		let replacement = branch('B', {
+			afterConnectCallback() {
+				connected++
+			},
+			beforeDisconnectCallback() {},
+		})
+		let replace = true
+		slot.update(branch('A', {
+			afterConnectCallback() {},
+			beforeDisconnectCallback() {
+				if (replace) {
+					replace = false
+					slot.update(replacement)
+				}
+			},
+		}))
+
+		slot.afterConnectCallback(0)
+		slot.beforeDisconnectCallback(0)
+		expect(host.textContent).toBe('B')
+		expect(connected).toBe(0)
+		slot.afterConnectCallback(0)
+		expect(connected).toBe(1)
+	})
+
+	it('clears a pending result while keeping the slot connected', async () => {
+		let {host, slot} = createSlot()
+		let wait = Promise.withResolvers<string>()
+		slot.afterConnectCallback(0)
+		slot.update('old')
+		slot.updateAwait(wait.promise)
+		slot.clear()
+		wait.resolve('discarded')
+		await UpdateQueue.untilComplete()
+		expect(host.textContent).toBe('')
+		expect(slot.hasContent()).toBe(false)
+		expect(slot.connected).toBe(true)
+	})
+
+	it('forwards immediate removal requested inside the first disconnect callback', () => {
+		let {slot} = createSlot()
+		let flags: number[] = []
+		slot.update(branch('A', {
+			afterConnectCallback() {},
+			beforeDisconnectCallback(param) {
+				flags.push(param)
+				if (flags.length === 1) {
+					slot.beforeDisconnectCallback(PartCallbackParameterMask.MoveImmediately)
+				}
+			},
+		}))
+
+		slot.afterConnectCallback(0)
+		slot.beforeDisconnectCallback(0)
+		expect(flags).toEqual([0, PartCallbackParameterMask.MoveImmediately])
+		expect(slot.connected).toBe(false)
+	})
+
+	it('pauses the slot before callbacks and still forwards immediate removal', async () => {
+		let {slot} = createSlot()
+		let leave = Promise.withResolvers<void>()
+		let flags: number[] = []
+		slot.update(branch('A', {
+			afterConnectCallback() {},
+			beforeDisconnectCallback(param) {
+				expect(slot.connected).toBe(false)
+				flags.push(param)
+				return flags.length === 1 ? leave.promise : undefined
+			},
+		}))
+
+		expect(slot.connected).toBe(false)
+		slot.afterConnectCallback(0)
+		expect(slot.connected).toBe(true)
+		let pending = slot.beforeDisconnectCallback(0)
+		expect(pending).toBeInstanceOf(Promise)
+		expect(slot.connected).toBe(false)
+
+		let immediate = slot.beforeDisconnectCallback(PartCallbackParameterMask.MoveImmediately)
+		expect(immediate).toBeUndefined()
+		expect(flags).toEqual([0, PartCallbackParameterMask.MoveImmediately])
+		expect(slot.connected).toBe(false)
+		leave.resolve()
+		await pending
+	})
+
+	it('waits for all children and settles overlapping leaves independently', async () => {
 		let {slot} = createSlot()
 		let first = Promise.withResolvers<void>()
 		let second = Promise.withResolvers<void>()
@@ -169,19 +258,24 @@ describe('Test TemplateSlot', () => {
 
 		slot.update([branch('A', part), branch('B', part)])
 		slot.afterConnectCallback(0)
-		let previous = slot.beforeDisconnectCallback(0)
+		let completed: string[] = []
+		let previous = Promise.resolve(slot.beforeDisconnectCallback(0))
+			.then(() => completed.push('previous'))
 		await settle(first)
-		expect(slot.connectedState).toBe(PartConnectedState.Disconnecting)
+		expect(completed).toEqual([])
 
 		slot.afterConnectCallback(0)
-		let current = slot.beforeDisconnectCallback(0)
+		let current = Promise.resolve(slot.beforeDisconnectCallback(0))
+			.then(() => completed.push('current'))
 		second.resolve()
 		await previous
-		expect(slot.connectedState).toBe(PartConnectedState.Disconnecting)
+		expect(completed).toEqual(['previous'])
+		expect(slot.connected).toBe(false)
 
 		last.resolve()
 		await current
-		expect(slot.connectedState).toBe(PartConnectedState.Disconnected)
+		expect(completed).toEqual(['previous', 'current'])
+
 		slot.afterConnectCallback(0)
 		expect(slot.beforeDisconnectCallback(0)).toBeUndefined()
 	})
