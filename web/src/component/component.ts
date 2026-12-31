@@ -313,6 +313,11 @@ export class Component<E = any> extends EventFirer<E & ComponentEvents> implemen
 			return
 		}
 
+		// Already disconnecting right now, and request a new not immediately disconnection.
+		else if (!(param & PartCallbackParameterMask.MoveImmediately)) {
+			return this.pendingDisconnect
+		}
+
 		// Preserve the original disconnect flags even when the host has no slot.
 		let projected = this.$projectionRange?.projection?.release(param)
 

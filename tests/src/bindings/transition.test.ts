@@ -219,6 +219,40 @@ describe('Test :transition', () => {
 		}
 	})
 
+	it.each([false, true])('removes a relocated host after repeated disconnects (immediate: %s)', async immediate => {
+
+		/** Represents a modal with independent mask and content transitions. */
+		class Modal extends lupos.Component {
+
+			/** Returns two children that leave together. */
+			protected render(): lupos.RenderResult {
+				return lupos.html`
+					<div :transition.global.leave=${perFrameFade({duration: 30})}></div>
+					<div :transition.global.leave=${perFrameFade({duration: 30})}></div>
+				`
+			}
+		}
+
+		let modal = new Modal()
+		modal.appendTo(document.body)
+		await UpdateQueue.untilComplete()
+
+		let removal = modal.remove(true)
+		let ownerLeave = modal.beforeDisconnectCallback(0)
+		expect(modal.el.isConnected).toBe(true)
+		expect(ownerLeave).toBeInstanceOf(Promise)
+		expect(modal.beforeDisconnectCallback(0)).toBe(ownerLeave)
+
+		if (immediate) {
+			expect(modal.remove()).toBeUndefined()
+			expect(modal.disconnecting).toBe(false)
+			expect(modal.el.isConnected).toBe(false)
+		}
+
+		await removal
+		expect(modal.el.isConnected).toBe(false)
+	})
+
 	it('keeps a second leave active when the cancelled leave settles', async () => {
 
 		/** Represents a view with a leave transition on its child. */
