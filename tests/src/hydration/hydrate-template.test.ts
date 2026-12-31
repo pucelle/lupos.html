@@ -1,10 +1,31 @@
 import {UpdateQueue} from 'lupos'
-import {Component, html} from 'lupos.html'
+import {Component, html, HydrateNodesSplitter} from 'lupos.html'
 import {describe, it, expect} from 'vitest'
 import {hydrateCom} from './utils'
 
 
 describe('Hydration for template', () => {
+	it('only removes the original hydration nodes when a live list changes', () => {
+		let host = document.createElement('div')
+		host.append('old', document.createComment('marker'))
+		let splitter = new HydrateNodesSplitter(host.childNodes)
+		let inserted = document.createTextNode('new')
+		host.prepend(inserted)
+		splitter.clear()
+
+		expect(host.childNodes.length).toBe(1)
+		expect(host.firstChild).toBe(inserted)
+	})
+
+	it('accepts array-like hydration nodes without an iterator or item method', () => {
+		let host = document.createElement('div')
+		let node = document.createElement('span')
+		host.append(node)
+		let splitter = new HydrateNodesSplitter({0: node, length: 1})
+		splitter.clear()
+		expect(host.firstChild).toBeNull()
+	})
+
 	it.each(['', '1. '])('restores adjacent text with prefix "%s" and reuses the following component', async prefix => {
 		class Figure extends Component {
 			override render() {

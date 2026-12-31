@@ -3,6 +3,7 @@ import {TemplateStyle} from './style'
 import {addElementComponentMap, deleteElementComponentMap, completeHydration, getComponentByElement, needsHydrateFrom, getComponentHydrationHash} from './from-element'
 import {TemplateSlot, SlotPosition, SlotPositionType, CompiledTemplateResult} from '../template'
 import {ComponentConstructor, RenderResult} from './types'
+import {copyChildNodes} from '../template/copy-child-nodes'
 import {EMPTY_SLOT_PART, type ProjectionRange} from '../template/projection-range'
 import {deleteContextVariables, getContextVariableDeclared, setContextVariable} from './context-variable'
 import {IN_SSR} from '../ssr'
@@ -467,13 +468,14 @@ export class Component<E = any> extends EventFirer<E & ComponentEvents> implemen
 
 		// If having html attr, means will later setting whole html content, so no need to do hydrating.
 		if (hydrateFromChild && !this.el.hasAttribute('html')) {
-			let fromIndex = Array.prototype.indexOf.call(this.el.childNodes, hydrateFromChild)
+			let nodes = this.el.childNodes
+			let fromIndex = Array.prototype.indexOf.call(nodes, hydrateFromChild)
 
 			if (fromIndex <= 0) {
-				hydrateNodes = this.el.childNodes
+				hydrateNodes = nodes
 			}
 			else {
-				hydrateNodes = Array.prototype.slice.call(this.el.childNodes, fromIndex)
+				hydrateNodes = copyChildNodes(nodes, fromIndex)
 			}
 		}
 	

@@ -357,7 +357,11 @@ function collectStaticReferences(root: Element | Document): Set<string> {
 
 /** Keep valid ID tokens in authored order. Only a complete document can prove a target is missing. */
 function removeMissingStaticReferences(doc: Document, consumers: Element[]) {
-	let targets = new Set(Array.from(doc.querySelectorAll('[id]'), el => el.id))
+	let targets = new Set<string>()
+	
+	for (let el of doc.querySelectorAll('[id]')) {
+		targets.add(el.id)
+	}
 
 	for (let el of consumers) {
 		for (let name of STATIC_TEXT_REFERENCES) {
@@ -431,8 +435,13 @@ function cleanStaticContent(el: Element, references: Set<string>, consumers: Ele
 	}
 
 	// A leading source label describes the relationship. The following name is the link.
-	if (linkPrefix && Array.from(el.childNodes).some(node => node !== linkPrefix && node.textContent?.trim())) {
-		el.before(linkPrefix)
+	if (linkPrefix) {
+		for (let node = linkPrefix.nextSibling; node; node = node.nextSibling) {
+			if (node.textContent?.trim()) {
+				el.before(linkPrefix)
+				break
+			}
+		}
 	}
 }
 

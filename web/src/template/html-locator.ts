@@ -1,6 +1,7 @@
 import {willHydrateFrom} from '../component'
 import {getComponentByElement, getComponentHydrationHash} from '../component/from-element'
 import type {ComponentConstructor} from '../component/types'
+import {copyChildNodes} from './copy-child-nodes'
 import type {ProjectionRange} from './projection-range'
 
 
@@ -415,8 +416,7 @@ export class HydrateHTMLLocator {
 			if (node.nodeType === Node.COMMENT_NODE
 				&& node.textContent === markerId
 			) {
-				let rangedNodes: ChildNode[] = Array.prototype.slice.call(hydrateNodes, hIndex, i)
-				this.rangedNodesMap.set(markerId, rangedNodes)
+				this.rangedNodesMap.set(markerId, copyChildNodes(hydrateNodes, hIndex, i))
 				
 				return i
 			}

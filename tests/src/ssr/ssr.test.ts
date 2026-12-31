@@ -111,6 +111,22 @@ describe('SSR', () => {
 		expect(details.querySelector('[dir]')).toBeTruthy()
 	})
 
+	it('moves a link prefix only when a name remains after cleanup', async () => {
+		let ssr = new SSR('/')
+		let prefix = '<span ssr-text="Source "></span>'
+		ssr.document.body.innerHTML = '<details ssr-clean>'
+			+ '<a href="#one">' + prefix + ' <!--marker--><i aria-hidden="true">Hidden</i></a>'
+			+ '<a href="#two">' + prefix + ' <span><b>Visible</b></span></a>'
+			+ '</details>'
+
+		let root = ssr.document.createElement('div')
+		root.innerHTML = await ssr.toString()
+		let [one, two] = root.querySelectorAll('a')
+		expect(one.textContent?.trim()).toBe('Source')
+		expect(two.textContent?.trim()).toBe('Visible')
+		expect(two.previousSibling?.textContent).toBe('Source ')
+	})
+
 	it('keeps ARIA text targets across cleaned regions and preserves unresolved fragment references', async () => {
 		let ssr = new SSR('/')
 		ssr.document.body.innerHTML = '<b id="outside">External</b><a aria-describedby="tip">Outside reader</a>'

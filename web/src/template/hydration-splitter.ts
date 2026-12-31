@@ -1,16 +1,17 @@
+import {copyChildNodes} from './copy-child-nodes'
 import {Template} from './template'
 import {CompiledTemplateResult} from './template-result-compiled'
 
 
-/** Split hydrate nodes for template result list. */
+/** Matches server-rendered nodes to successive template results. */
 export class HydrateNodesSplitter {
 
-	private hydrateNodes: ArrayLike<ChildNode>
+	private hydrateNodes: ChildNode[]
 	private template: Template | null = null
 	private fromIndex: number = 0
 
 	constructor(hydrateNodes: ArrayLike<ChildNode>) {
-		this.hydrateNodes = Array.isArray(hydrateNodes) ? hydrateNodes : Array.from(hydrateNodes)
+		this.hydrateNodes = Array.isArray(hydrateNodes) ? hydrateNodes : copyChildNodes(hydrateNodes)
 	}
 
 	/** Split nodes for a compiled template result */
@@ -89,10 +90,8 @@ export class HydrateNodesSplitter {
 
 	/** Removes rest nodes. */
 	clear() {
-		if (this.fromIndex < this.hydrateNodes!.length) {
-			for (let i = this.hydrateNodes!.length - 1; i >= this.fromIndex; i--) {
-				this.hydrateNodes![i].remove()
-			}
+		for (let i = this.hydrateNodes.length - 1; i >= this.fromIndex; i--) {
+			this.hydrateNodes[i].remove()
 		}
 	}
 }
