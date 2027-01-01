@@ -237,7 +237,7 @@ Both `:on` and `?:on` are built in. The compiler imports `OnBinding` from `lupos
 
 The compiler groups static event names on each element into one `Events` part. Native and delegated handlers stay installed when the element moves or is cached. Native listeners still receive explicit dispatch on a detached element. Delegated handlers normally receive bubbling events at the document. On a move between roots the runtime routes existing delegated handlers through the new document or a local listener in a shadow tree.
 
-During enter and leave, `:transition` suspends pointer, keyboard, touch, focus and form input on the transitioning subtree from preparation through playback. Other controls remain interactive. Transition notifications and application events still run. Cancellation restores input, and overlapping transitions keep the subtree blocked until the last one ends.
+During enter, `:transition` sets `pointer-events: none` on the transitioning element. Controls can still receive focus and keyboard input. During leave, the subtree becomes inert (`inert` for HTML, `interactivity: inert` for SVG). Programmatically dispatched events still reach listeners. Each restriction lasts until the last overlapping transition of that phase finishes or is cancelled, then the previous state is restored.
 
 A DOM or gesture `.once` listener fires once per registration, including across remounts. Replacing a dynamic callback preserves its registration. Changing its event configuration or explicitly disabling and enabling `?:on` creates a new registration. Disconnect cancels contacts, pending holds and tap history while preserving gesture listeners. Component events, including `@@`, use the component emitter.
 

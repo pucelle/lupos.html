@@ -473,6 +473,28 @@ describe('HTML event parts', () => {
 		part.beforeDisconnectCallback(0)
 	})
 
+	it('keeps a filtered once option pending across a cache move until the first match', () => {
+		let parent = document.createElement('div')
+		let child = document.createElement('button')
+		parent.append(child)
+		document.body.append(parent)
+		let part = new OnBinding(parent, {})
+		let handler = vi.fn()
+		part.update('click', handler, {once: true}, ['self'])
+		part.afterConnectCallback(0)
+		child.click()
+		expect(handler).not.toHaveBeenCalled()
+
+		part.beforeDisconnectCallback(0)
+		parent.remove()
+		document.body.append(parent)
+		part.afterConnectCallback(0)
+		parent.click()
+		parent.click()
+		expect(handler).toHaveBeenCalledOnce()
+		part.dispose()
+	})
+
 	it('keeps once consumed on equivalent updates and notices in-place option changes', () => {
 		let button = document.createElement('button')
 		document.body.append(button)

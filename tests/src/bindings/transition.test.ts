@@ -49,7 +49,7 @@ describe('Test :transition', () => {
 	}
 
 
-	it('allows focus during enter and makes the subtree inert only during leave', async () => {
+	it('allows focus and keyboard input during enter and makes the subtree inert only during leave', async () => {
 		let host = document.createElement('div')
 		let button = document.createElement('button')
 		host.append(button)
@@ -58,7 +58,9 @@ describe('Test :transition', () => {
 		let transition = new lupos.Transition(host)
 		let effect = lupos.Transition.define(() => ({duration: 1000, perFrame: () => {}}))
 		let handler = vi.fn()
+		let keydown = vi.fn()
 		button.addEventListener('click', handler)
+		DOMEvents.on(button, 'keydown', keydown)
 
 		try {
 			for (let phase of ['enter', 'leave'] as const) {
@@ -72,6 +74,8 @@ describe('Test :transition', () => {
 					expect(host.style.pointerEvents).toBe('none')
 					button.focus()
 					expect(document.activeElement).toBe(button)
+					button.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}))
+					expect(keydown).toHaveBeenCalledOnce()
 				}
 				else {
 					expect(host.hasAttribute('inert')).toBe(true)
@@ -87,6 +91,7 @@ describe('Test :transition', () => {
 			expect(handler).toHaveBeenCalledTimes(2)
 		}
 		finally {
+			DOMEvents.off(button, 'keydown', keydown)
 			transition.cancel()
 			host.remove()
 		}
