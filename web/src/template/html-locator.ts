@@ -256,13 +256,8 @@ export class HydrateHTMLLocator {
 	/** Matches projected nodes during hydration even if the receiver has moved them. */
 	private patchProjectedNodes(tNode: Element, hNode: Element, depth: number) {
 
-		// The marker identifies the projection after the receiver moves its nodes.
-		let projectionMarkerId = tNode.firstChild!.textContent!
-		let projectionMarker = this.walkAndFindMarker(hNode, projectionMarkerId)
-
-		if (projectionMarker) {
-			let projectionParent = projectionMarker.parentElement!
-
+		let projectionParent = this.findProjectionParent(tNode, hNode)
+		if (projectionParent) {
 
 			// Have `<slot />` exists in component,
 			// rest nodes get inserted into it.
@@ -390,23 +385,73 @@ export class HydrateHTMLLocator {
 		}
 	}
 
-	/** Walk and try to find a specified id of marker. */
-	private walkAndFindMarker(node: Node, markerId: string): Node | undefined {
-		let walker = document.createTreeWalker(
-			node, 
-			NodeFilter.SHOW_COMMENT,
-			null
-		)
+	/** Returns the host or its own slot when the projected range still matches the caller. */
+	private findProjectionParent(template: Element, host: Element): Element | null {
+		let start = template.firstChild!
+		let first = host.firstChild
 
-		let currentNode
-		while (currentNode = walker.nextNode()) {
-			let id = (currentNode as Comment).textContent
-			if (id === markerId) {
-				return currentNode
+		if (first?.nodeType === Node.COMMENT_NODE && first.textContent === start.textContent) {
+			return this.matchesAnchors(start, first) ? host : null
+		}
+
+		// A child component can reuse the same marker IDs inside its own outlet.
+		let walker = document.createTreeWalker(host, NodeFilter.SHOW_COMMENT)
+		let node
+		
+		while (node = walker.nextNode()) {
+			if (node.textContent !== start.textContent) {
+				continue
+			}
+
+			let slot = node.parentElement!
+			if (slot === host || slot.localName !== 'slot' || slot.firstChild !== node) {
+				continue
+			}
+
+			let parent = slot.parentElement!
+			while (parent !== host && !parent.hasAttribute('com')) {
+				parent = parent.parentElement!
+			}
+
+			if (parent === host && this.matchesAnchors(start, slot.firstChild!)) {
+				return slot
 			}
 		}
 
-		return undefined
+		return null
+	}
+
+	/** Checks the caller's direct anchors in order before patching any nodes. */
+	private matchesAnchors(start: ChildNode, first: ChildNode): boolean {
+		let node = first
+		for (let expected = start.nextSibling; expected; expected = expected.nextSibling) {
+			if (expected.nodeType !== Node.COMMENT_NODE) {
+				continue
+			}
+
+			// A projected list normally ends at the last child, regardless of its size.
+			let id = expected.textContent
+			if (!expected.nextSibling) {
+				let last = first.parentNode!.lastChild!
+				if (last !== node && last.nodeType === Node.COMMENT_NODE && last.textContent === id) {
+					return true
+				}
+			}
+
+			// The receiver may append its own content after the projected range.
+			let next = node.nextSibling
+			while (next && (next.nodeType !== Node.COMMENT_NODE || next.textContent !== id)) {
+				next = next.nextSibling
+			}
+
+			if (!next) {
+				return false
+			}
+
+			node = next
+		}
+
+		return true
 	}
 
 	/** Scan for specified id marker. */

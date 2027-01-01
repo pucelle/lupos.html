@@ -136,6 +136,68 @@ describe('Hydration for component', () => {
 	})
 
 
+
+	it.each(['nested', 'missing end', 'misplaced', 'nested slot'])('rebuilds only a projection with a %s marker', async mismatch => {
+		class Group extends Component {}
+
+		class Page extends Component {
+			selected = ''
+
+			protected override render() {
+				let labels = ['All', 'Campfires', 'Buffs']
+				return html`
+					<Group>
+						${labels.map(label => html`<button @click=${() => this.selected = label}>${label}</button>`)}
+					</Group>
+					<main>${this.selected}</main>
+				`
+			}
+		}
+
+		let group: Element
+		let article: Element
+		let original: Element
+		let {com} = await hydrateCom(Page, Page, el => {
+			group = el.firstElementChild!
+			article = el.lastElementChild!
+			let start = group.firstChild!
+			let end = group.lastChild!
+			let button = group.querySelector('button')!
+			original = button
+
+			// An older build reused the current projection ID inside each button.
+			if (mismatch === 'nested') {
+				button.prepend(document.createComment(start.textContent!))
+				start.textContent = end.textContent
+				end.textContent = 'old-end'
+			}
+			else if (mismatch === 'missing end') {
+				end.textContent = 'old-end'
+			}
+			else if (mismatch === 'misplaced') {
+				group.prepend(document.createComment('old-start'))
+			}
+			else {
+				let slot = document.createElement('slot')
+				slot.append(start.cloneNode(), end.cloneNode())
+				button.setAttribute('com', 'nested')
+				button.append(slot)
+				start.textContent = 'old-start'
+			}
+		})
+
+		await UpdateQueue.untilComplete()
+		expect(com.el.firstElementChild).toBe(group!)
+		expect(com.el.lastElementChild).toBe(article!)
+		expect(group!.querySelectorAll('button')).toHaveLength(3)
+		expect(group!.firstElementChild).not.toBe(original!)
+		expect(group!.querySelector('button button')).toBeNull()
+		let last = group!.lastElementChild as HTMLButtonElement
+		last.click()
+		await UpdateQueue.untilComplete()
+		expect(article!.textContent).toBe('Buffs')
+	})
+
 	it('hydrates <slot>', async () => {
 		class Parent extends Component {
 			protected render() {
